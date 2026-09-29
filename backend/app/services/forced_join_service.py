@@ -215,6 +215,12 @@ async def check_user_channel_membership(
     """
     Check if a user is a member of the given channel.
     Uses 15-minute Redis cache to completely eliminate Telegram floodwait limits.
+
+    Error handling:
+    - "participant/user not found" -> the user genuinely is not a member (False).
+    - Any other API error ("chat not found", "member list is inaccessible", ...)
+      is a BOT/CHANNEL configuration problem, not the user's fault — fail open
+      (True) so users aren't blamed for a broken setup, and log it loudly.
     """
     # 1. Check Redis cache first
     if _get_redis_fjoin_cache(user_id, chat_id):
@@ -227,30 +233,138 @@ async def check_user_channel_membership(
     base = endpoint.rstrip("/") if endpoint else "https://api.telegram.org"
     url = f"{base}/bot{token}/getChatMember"
 
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(url, params={"chat_id": chat_id, "user_id": user_id})
-            data = resp.json()
-            if data.get("ok"):
-                status = data["result"].get("status")
-                is_member = status in ("creator", "administrator", "member", "restricted")
-                if is_member:
-                    # Cache in Redis for 15 minutes (900 seconds)
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.get(url, params={"chat_id": chat_id, "user_id": user_id})
+        data = resp.json()
+
+        if data.get("ok"):
+            result = data["result"]
+            status = result.get("status")
+            if status in ("creator", "administrator", "member"):
+                # Cache in Redis for 15 minutes (900 seconds)
+                _set_redis_fjoin_cache(user_id, chat_id, ttl_sec=900)
+                # Record verification asynchronously
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(record_channel_verification(user_id, chat_id, channel_title or str(chat_id), invite_link))
+                except RuntimeError:
+                    pass
+                return True
+            if status == "restricted":
+                # A restricted user can still be a current member (is_member=True);
+                # restricted with is_member=False means banned/kicked.
+                if result.get("is_member") is True:
                     _set_redis_fjoin_cache(user_id, chat_id, ttl_sec=900)
-                    # Record verification asynchronously
-                    try:
-                        loop = asyncio.get_running_loop()
-                        loop.create_task(record_channel_verification(user_id, chat_id, channel_title or str(chat_id), invite_link))
-                    except RuntimeError:
-                        pass
                     return True
                 return False
-    except Exception as e:
-        logger.warning(f"Error checking membership for user {user_id} in {chat_id}: {e}")
-        # On connection failure to Telegram API, don't penalize user
-        return True
+            return False  # left / kicked
 
-    return False
+        # --- API returned an error: classify it ---
+        description = str(data.get("description", "")).lower()
+        if "participant not found" in description or "user not found" in description:
+            return False  # genuinely not a member of the chat
+
+        # Configuration problem (stale chat_id, bot removed, bot not admin...).
+        logger.warning(
+            f"Forced-join config error for chat {chat_id}: {data.get('description')} "
+            f"— failing open for user {user_id}. Re-add the bot as channel admin "
+            f"or re-add the channel in the dashboard."
+        )
+
+        # Self-heal: the channel may have been deleted/recreated (same @username,
+        # new chat_id). Re-resolve via username and persist the fresh chat_id.
+        healed = await _try_heal_stale_channel_id(chat_id, token, base, user_id)
+        return healed
+
+    # Unreachable, kept for safety
+    return True
+
+
+async def _try_heal_stale_channel_id(
+    stale_chat_id: str | int,
+    token: str,
+    base: str,
+    user_id: int,
+) -> bool:
+    """
+    When a stored chat_id no longer resolves ("chat not found"), try to find the
+    channel by its stored @username, persist the new chat_id, and re-run the
+    membership check against it. Returns the refreshed membership result
+    (fail-open on any further configuration error).
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            res = await db.execute(select(BotSettings).where(BotSettings.id == 1))
+            st = res.scalar_one_or_none()
+        if not st or not st.forced_join_channels:
+            return True
+
+        channels = list(st.forced_join_channels)
+        target = next(
+            (ch for ch in channels if str(ch.get("chat_id")) == str(stale_chat_id)),
+            None,
+        )
+        if not target:
+            return True
+        username = target.get("username")
+        if not username:
+            logger.warning(
+                f"Channel '{target.get('title')}' has a stale chat_id and no username "
+                f"to re-resolve — remove and re-add it in the dashboard."
+            )
+            return True
+
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            chat_resp = await client.get(
+                f"{base}/bot{token}/getChat", params={"chat_id": f"@{username.lstrip('@')}"}
+            )
+            chat_data = chat_resp.json()
+            if not chat_data.get("ok"):
+                logger.warning(
+                    f"Could not re-resolve @{username}: {chat_data.get('description')} — "
+                    f"the bot may have been removed from the channel."
+                )
+                return True
+
+            new_chat_id = chat_data["result"]["id"]
+            if str(new_chat_id) == str(stale_chat_id):
+                return True
+
+            # Persist the healed chat_id in the channels config.
+            for ch in channels:
+                if str(ch.get("chat_id")) == str(stale_chat_id):
+                    ch["chat_id"] = str(new_chat_id)
+                    ch["last_healed_at"] = datetime.datetime.utcnow().isoformat()
+            st.forced_join_channels = channels
+            st.updated_at = datetime.datetime.utcnow()
+            await db.commit()
+            logger.info(
+                f"Healed stale forced-join chat_id {stale_chat_id} -> {new_chat_id} "
+                f"for @{username}."
+            )
+
+            # Retry the membership check against the healed chat_id.
+            member_resp = await client.get(
+                f"{base}/bot{token}/getChatMember",
+                params={"chat_id": new_chat_id, "user_id": user_id},
+            )
+            m = member_resp.json()
+            if m.get("ok"):
+                status = m["result"].get("status")
+                if status in ("creator", "administrator", "member"):
+                    _set_redis_fjoin_cache(user_id, new_chat_id, ttl_sec=900)
+                    return True
+                if status == "restricted" and m["result"].get("is_member") is True:
+                    return True
+                return False
+            logger.warning(
+                f"Membership check after heal failed: {m.get('description')} — "
+                f"is the bot still an administrator of @{username}?"
+            )
+            return True  # config error — don't punish the user
+    except Exception as e:
+        logger.warning(f"Stale chat_id heal failed: {e}")
+        return True
 
 
 async def get_unjoined_channels(
