@@ -4,6 +4,16 @@ XRecon is an enterprise-grade platform built with **Python (FastAPI)**, **ClickH
 
 ---
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Login](docs/screenshots/login.png) **Secure Login** — obfuscated dashboard base path, forced password rotation | ![Datasets](docs/screenshots/dashboard-datasets.png) **Datasets & Parquet Indexer** — inspect, index and stream millions of rows without uploads |
+| ![Telegram Bot](docs/screenshots/telegram-bot.png) **Telegram Bot Integration** — coin economy, field pricing & aliases, runtime telemetry, broadcast | ![Search Playground](docs/screenshots/search-playground.png) **Search Playground** — sub-10ms ClickHouse queries with contains / exact / prefix matching |
+| ![API Tokens](docs/screenshots/api-tokens.png) **API Tokens & Quotas** — UUID path routing, hashed keys, hourly/daily/weekly quotas | ![System & Backup](docs/screenshots/system-backup.png) **System & Health** — live service status, database backup/restore, admin audit log |
+
+---
+
 ## Key Features
 
 1. **Local Parquet File Processing (No Uploads):**
