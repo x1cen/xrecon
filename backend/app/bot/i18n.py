@@ -1,0 +1,239 @@
+"""
+Concise, professional bilingual messages for XRecon Telegram Bot.
+Persian (fa, default) and English (en).
+"""
+from typing import Dict, Any
+
+MESSAGES: Dict[str, Dict[str, str]] = {
+    "fa": {
+        "choose_lang": "لطفاً زبان خود را انتخاب کنید:\nPlease select your language:",
+        "welcome": (
+            "**سامانه جستجوی سریع XRecon**\n"
+            "رکوردهای آماده: **{total_rows}** در **{dataset_count}** دیتاست\n"
+            "موجودی کیف پول شما: **{coins}** سکه\n\n"
+            "جهت شروع، گزینه مورد نظر را انتخاب کنید:"
+        ),
+        "btn_search_datasets": "جستجو در دیتاست‌ها",
+        "btn_main_menu": "بازگشت به منوی اصلی",
+        "select_dataset": "دیتاست مورد نظر را برای جستجو انتخاب کنید:",
+        "dataset_info": (
+            "دیتاست: **{name}** ({rows} رکورد)\n"
+            "موجودی شما: **{coins}** سکه | هزینه هر صفحه: **{cost}** سکه\n\n"
+            "فیلد مورد نظر برای جستجو را انتخاب کنید:"
+        ),
+        "all_fields": "همه فیلدها",
+        "enter_query": (
+            "عبارت جستجو را در فیلد **{field}** ارسال کنید:\n"
+            "هزینه هر صفحه نتیجه: **{cost}** سکه (تنها در صورت یافتن رکورد کسر می‌شود)\n"
+            "موجودی کیف پول شما: **{coins}** سکه"
+        ),
+        "captcha_title": "احراز هویت ضد ربات",
+        "captcha_desc": "۶ مورد نمایش داده شده در تصویر را انتخاب کنید:",
+        "captcha_progress": "انتخاب شده: **{count} از ۶**",
+        "captcha_wrong": "مورد انتخابی نادرست بود! (تلاش {fails} از ۳)",
+        "captcha_banned": "به دلیل ۳ خطا، دسترسی شما به مدت **{duration}** محدود شد.",
+        "searching": "در حال جستجو در ClickHouse...",
+        "results_header": (
+            "نتایج: **{dataset}** | کوئری: `{query}`\n"
+            "یافت شده: **{total}** رکورد ({took} ms) | صفحه {page} از {total_pages}\n"
+            "هزینه کسر شده: **{cost}** سکه | موجودی باقی‌مانده: **{coins}** سکه\n"
+            "──────────────────"
+        ),
+        "no_results": "هیچ رکوردی برای `{query}` یافت نشد.\n(سکه‌ای از حساب شما کسر نشد)",
+        "secure_results_sent": (
+            "نتایج جستجو به صورت امن و محافظت‌شده در ربات مجزا ارسال شد.\n"
+            "بات `{bot}`\n\n"
+            "پیام دریافتی **غیرقابل فوروارد و کپی** است (Protect Content فعال).\n"
+            "برای دیدن نتایج به ربات مجزا مراجعه کنید."
+        ),
+        "secure_results_failed": (
+            "ارسال نتایج امن با خطا مواجه شد.\n\n"
+            "احتمالاً شما هنوز ربات مجزای نمایش نتایج را استارت نکرده‌اید.\n"
+            "روی دکمه زیر بزنید و سپس `/start` بزنید، بعد دکمه **تلاش مجدد** را بزنید."
+        ),
+        "btn_open_result_bot": "باز کردن ربات نمایش نتایج",
+        "btn_retry_delivery": "تلاش مجدد ارسال",
+        "insufficient_coins": (
+            "موجودی سکه شما کافی نیست!\n\n"
+            "موجودی فعلی: **{coins}** سکه\n"
+            "هزینه این جستجو: **{cost}** سکه\n\n"
+            "برای دریافت سکه رایگان می‌توانید از لینک زیرمجموعه‌گیری خود استفاده کنید."
+        ),
+        "forced_join_prompt": (
+            "جهت استفاده از ربات، لطفاً ابتدا در کانال‌های زیر عضو شوید:\n\n"
+            "پس از عضویت، دکمه «تایید عضویت» را بزنید."
+        ),
+        "forced_join_not_completed": "هنوز در تمام کانال‌ها عضو نشده‌اید! لطفاً عضو شوید و مجدداً تلاش کنید.",
+        "forced_join_verified": "عضویت شما در کانال‌ها با موفقیت تایید شد.",
+        "join_channel_btn": "عضویت در کانال",
+        "check_join_btn": "تایید عضویت",
+        "wallet_info": (
+            "**کیف پول و امتیازات شما**\n\n"
+            "موجودی فعلی: **{coins}** سکه\n"
+            "کل سکه‌های مصرف شده: **{spent}** سکه\n"
+            "تعداد دعوتی‌های شما: **{ref_count}** نفر\n\n"
+            "لینک اختصاصی دعوت شما:\n"
+            "`{ref_link}`\n\n"
+            "با دعوت هر کاربر جدید، **{reward}** سکه رایگان دریافت می‌کنید!"
+        ),
+        "referral_reward_notify": (
+            "یک کاربر جدید با لینک دعوت شما عضو ربات شد!\n"
+            "پاداش: **+{reward}** سکه به کیف پول شما افزوده شد.\n"
+            "موجودی فعلی: **{coins}** سکه"
+        ),
+        "prev_page": "< قبلی",
+        "next_page": "بعدی >",
+        "back_to_datasets": "بازگشت به دیتاست‌ها",
+        "back_to_fields": "انتخاب فیلد",
+        "new_search": "جستجوی جدید",
+        "switch_lang": "تغییر زبان (EN)",
+        "cancel": "انصراف",
+        "btn_wallet": "کیف پول و دعوت دوستان",
+        "btn_gift_code": "ثبت کد هدیه",
+        "user_banned": "حساب کاربری شما مسدود شده است. جهت پیگیری با پشتیبانی تماس بگیرید.",
+        "prompt_gift_code": "لطفاً کد هدیه خود را ارسال کنید:\n(برای انصراف دکمه زیر را لمس کنید)",
+        "gift_code_success": (
+            "کد هدیه با موفقیت فعال شد!\n"
+            "پاداش: **+{coins}** سکه به کیف پول شما اضافه شد.\n"
+            "موجودی فعلی: **{new_balance}** سکه"
+        ),
+        "gift_code_invalid": "کد هدیه وارد شده نامعتبر است.",
+        "gift_code_not_found": "کد هدیه مورد نظر یافت نشد.",
+        "gift_code_inactive": "این کد هدیه در حال حاضر غیرفعال است.",
+        "gift_code_expired": "مهلت استفاده از این کد هدیه به پایان رسیده است.",
+        "gift_code_exhausted": "ظرفیت استفاده از این کد هدیه تکمیل شده است.",
+        "gift_code_not_eligible": "این کد هدیه برای حساب کاربری شما قابل استفاده نیست.",
+        "gift_code_already_redeemed": "شما قبلاً از این کد هدیه استفاده کرده‌اید.",
+        "view_results_in_bot": "مشاهده نتایج (محافظت‌شده)",
+        "results_ready_link": (
+            "نتایج جستجو آماده است!\n"
+            "دیتاست: **{dataset}** | کوئری: `{query}`\n"
+            "یافت شده: **{total}** رکورد ({took} ms)\n"
+            "هزینه کسر شده: **{cost}** سکه | موجودی: **{coins}** سکه\n\n"
+            "جهت مشاهده رکوردهای یافت‌شده به صورت امن و محافظت‌شده، روی دکمه زیر کلیک کنید:"
+        ),
+        "query_too_short": "طول عبارت جستجو باید حداقل ۲ کاراکتر باشد.",
+        "search_disabled": "این دیتاست در ربات غیرفعال است.",
+    },
+    "en": {
+        "choose_lang": "Please select your language / لطفاً زبان خود را انتخاب کنید:",
+        "welcome": (
+            "**XRecon Fast Search Engine**\n"
+            "Ready records: **{total_rows}** across **{dataset_count}** datasets\n"
+            "Your wallet balance: **{coins}** coins\n\n"
+            "To begin, choose an option below:"
+        ),
+        "btn_search_datasets": "Search Datasets",
+        "btn_main_menu": "Back to Main Menu",
+        "btn_gift_code": "Redeem Gift Code",
+        "user_banned": "Your account has been suspended by the administrator.",
+        "prompt_gift_code": "Please send your gift code:\n(Or tap Cancel below)",
+        "gift_code_success": (
+            "Gift code redeemed successfully!\n"
+            "Reward: **+{coins}** coins added to your wallet.\n"
+            "Current balance: **{new_balance}** coins"
+        ),
+        "gift_code_invalid": "Invalid gift code.",
+        "gift_code_not_found": "Gift code not found.",
+        "gift_code_inactive": "This gift code is inactive.",
+        "gift_code_expired": "This gift code has expired.",
+        "gift_code_exhausted": "This gift code has reached its usage limit.",
+        "gift_code_not_eligible": "You are not eligible for this gift code.",
+        "gift_code_already_redeemed": "You have already redeemed this gift code.",
+        "view_results_in_bot": "View Results (Protected)",
+        "results_ready_link": (
+            "Search results are ready!\n"
+            "Dataset: **{dataset}** | Query: `{query}`\n"
+            "Found: **{total}** records ({took} ms)\n"
+            "Deducted: **{cost}** coins | Remaining: **{coins}** coins\n\n"
+            "Click the button below to view protected results in the display bot:"
+        ),
+        "select_dataset": "Select a dataset to search:",
+        "dataset_info": (
+            "Dataset: **{name}** ({rows} rows)\n"
+            "Your balance: **{coins}** coins | Cost per page: **{cost}** coins\n\n"
+            "Select search field:"
+        ),
+        "all_fields": "All Fields",
+        "enter_query": (
+            "Send your search query for field **{field}**:\n"
+            "Cost per result page: **{cost}** coins (only deducted if matches are found)\n"
+            "Your balance: **{coins}** coins"
+        ),
+        "captcha_title": "Anti-Bot Verification",
+        "captcha_desc": "Select the 6 items shown in the image above:",
+        "captcha_progress": "Selected: **{count} of 6**",
+        "captcha_wrong": "Incorrect item! (Attempt {fails} of 3)",
+        "captcha_banned": "Access restricted for **{duration}** due to 3 failed attempts.",
+        "searching": "Searching in ClickHouse...",
+        "results_header": (
+            "Results: **{dataset}** | Query: `{query}`\n"
+            "Found: **{total}** records ({took} ms) | Page {page} of {total_pages}\n"
+            "Deducted: **{cost}** coins | Remaining balance: **{coins}** coins\n"
+            "──────────────────"
+        ),
+        "no_results": "No records matched query `{query}`.\n(No coins deducted)",
+        "secure_results_sent": (
+            "Search results were delivered securely via a dedicated protected bot: `{bot}`\n\n"
+            "The delivered message is **forward-proof and copy-proof** (Protect Content enabled).\n"
+            "Switch to the dedicated bot to view results."
+        ),
+        "secure_results_failed": (
+            "Failed to deliver protected results.\n\n"
+            "You may not have started the dedicated Result Display Bot yet.\n"
+            "Tap the button below, send `/start`, then tap **Retry Delivery**."
+        ),
+        "btn_open_result_bot": "Open Result Bot",
+        "btn_retry_delivery": "Retry Delivery",
+        "insufficient_coins": (
+            "Insufficient coins!\n\n"
+            "Current balance: **{coins}** coins\n"
+            "Required cost: **{cost}** coins\n\n"
+            "You can invite friends using your referral link to earn free coins."
+        ),
+        "forced_join_prompt": (
+            "To use this bot, please join the following required channels first:\n\n"
+            "After joining, tap 'Verify Membership'."
+        ),
+        "forced_join_not_completed": "You have not joined all channels yet! Please join and try again.",
+        "forced_join_verified": "Your channel membership has been verified.",
+        "join_channel_btn": "Join Channel",
+        "check_join_btn": "Verify Membership",
+        "wallet_info": (
+            "**Your Wallet & Referrals**\n\n"
+            "Current balance: **{coins}** coins\n"
+            "Total spent: **{spent}** coins\n"
+            "Referred users: **{ref_count}**\n\n"
+            "Your unique referral link:\n"
+            "`{ref_link}`\n\n"
+            "Earn **{reward}** free coins for every new user invited!"
+        ),
+        "referral_reward_notify": (
+            "A new user joined using your invite link!\n"
+            "Reward: **+{reward}** coins added to your wallet.\n"
+            "New balance: **{coins}** coins"
+        ),
+        "prev_page": "< Prev",
+        "next_page": "Next >",
+        "back_to_datasets": "Back to Datasets",
+        "back_to_fields": "Select Field",
+        "new_search": "New Search",
+        "switch_lang": "Switch Language (FA)",
+        "cancel": "Cancel",
+        "btn_wallet": "Wallet & Referrals",
+        "query_too_short": "Query must be at least 2 characters long.",
+        "search_disabled": "This dataset is currently disabled.",
+    },
+}
+
+
+def t(key: str, lang: str = "fa", **kwargs) -> str:
+    """Retrieve translated string with optional formatting."""
+    lang_dict = MESSAGES.get(lang) or MESSAGES["fa"]
+    text = lang_dict.get(key) or MESSAGES["fa"].get(key, key)
+    if kwargs:
+        try:
+            return text.format(**kwargs)
+        except Exception:
+            return text
+    return text

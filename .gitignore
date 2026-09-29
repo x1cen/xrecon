@@ -1,0 +1,64 @@
+# ==============================================================================
+# XRecon .gitignore — never commit secrets, user data, sessions, or artifacts
+# ==============================================================================
+
+# ---------- Environment & Secrets ----------
+.env
+.env.local
+.env.*.local
+backend/.secret_key
+*.pem
+*.key
+
+# ---------- User Data (NEVER commit) ----------
+parquets/
+*.parquet
+data/
+
+# ---------- Telegram Bot Sessions (contain auth keys) ----------
+sessions/
+backend/sessions/
+*.session
+*.session-journal
+
+# ---------- Logs & Runtime ----------
+logs/
+backend/logs/
+*.log
+*.sqlite
+*.db
+xrecon.db
+
+# ---------- Python ----------
+.uv-cache/
+.uv-python/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+*.egg-info/
+build/
+.pytest_cache/
+
+# ---------- Node / Bun / Frontend ----------
+node_modules/
+bun.lockb
+dist/
+.output/
+.vite/
+
+# ---------- Caches & Temp ----------
+.tmp/
+.bun-cache/
+.cache/
+
+# ---------- OS ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- Editors ----------
+.idea/
+.vscode/
