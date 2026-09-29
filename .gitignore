@@ -49,6 +49,10 @@ dist/
 .output/
 .vite/
 
+# ---------- Backups ----------
+backups/
+backend/backups/
+
 # ---------- Caches & Temp ----------
 .tmp/
 .bun-cache/

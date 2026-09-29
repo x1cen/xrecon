@@ -78,6 +78,128 @@
       </div>
     </div>
 
+    <!-- Database Backup & Restore -->
+    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1.5 3 3.5 3h9c2 0 3.5-1 3.5-3V7c0-2-1.5-3-3.5-3h-9C5.5 4 4 5 4 7z"/>
+            </svg>
+            Database Backup &amp; Restore
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Full PostgreSQL state backup (JSON archive). ClickHouse indexes are rebuilt from parquet files.
+          </p>
+        </div>
+        <span
+          class="px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap"
+          :class="backupSettings.enabled ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'"
+        >
+          {{ backupSettings.enabled ? 'Auto-backup ON' : 'Auto-backup OFF (default)' }}
+        </span>
+      </div>
+
+      <!-- Automatic delivery settings -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Automatic Backup</label>
+          <button
+            type="button"
+            @click="backupForm.enabled = !backupForm.enabled"
+            class="w-full py-2 rounded-xl text-xs font-semibold border transition-all"
+            :class="backupForm.enabled ? 'bg-emerald-600 text-white border-emerald-500 shadow-md' : 'bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800'"
+          >
+            {{ backupForm.enabled ? 'Enabled — send every N hours' : 'Disabled (default)' }}
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Interval (hours)</label>
+          <input
+            type="number"
+            min="1"
+            max="720"
+            v-model.number="backupForm.interval_hours"
+            :disabled="!backupForm.enabled"
+            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono disabled:opacity-40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Admin Telegram ID</label>
+          <input
+            type="text"
+            v-model="backupForm.admin_telegram_id"
+            :disabled="!backupForm.enabled"
+            placeholder="e.g. 7207804065"
+            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono disabled:opacity-40"
+          />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          @click="saveBackupSettings"
+          :disabled="isSavingBackupSettings"
+          class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md transition-all disabled:opacity-50 whitespace-nowrap"
+        >
+          <span v-if="isSavingBackupSettings" class="inline-block animate-spin w-3 h-3 border-2 border-white/40 border-t-transparent rounded-full align-middle mr-1"></span>
+          Save Backup Settings
+        </button>
+
+        <button
+          type="button"
+          @click="exportBackup"
+          :disabled="isExportingBackup"
+          class="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 rounded-xl transition-all disabled:opacity-50 whitespace-nowrap"
+        >
+          <span v-if="isExportingBackup" class="inline-block animate-spin w-3 h-3 border-2 border-slate-400 border-t-transparent rounded-full align-middle mr-1"></span>
+          Export &amp; Download
+        </button>
+
+        <button
+          type="button"
+          @click="sendBackupNow"
+          :disabled="isSendingBackup"
+          class="px-4 py-2 text-xs font-semibold text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 rounded-xl transition-all disabled:opacity-50 whitespace-nowrap"
+        >
+          <span v-if="isSendingBackup" class="inline-block animate-spin w-3 h-3 border-2 border-cyan-300 border-t-transparent rounded-full align-middle mr-1"></span>
+          Send to Telegram Now
+        </button>
+
+        <button
+          type="button"
+          @click="triggerImportFile"
+          :disabled="isImportingBackup"
+          class="px-4 py-2 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded-xl transition-all disabled:opacity-50 whitespace-nowrap"
+        >
+          <span v-if="isImportingBackup" class="inline-block animate-spin w-3 h-3 border-2 border-amber-300 border-t-transparent rounded-full align-middle mr-1"></span>
+          Import &amp; Restore…
+        </button>
+        <input
+          ref="importFileInput"
+          type="file"
+          accept=".gz"
+          class="hidden"
+          @change="onImportFileChosen"
+        />
+      </div>
+
+      <!-- Status line -->
+      <div class="text-[11px] text-slate-500 flex flex-wrap gap-x-5 gap-y-1">
+        <span>Last auto backup:
+          <span class="text-slate-300 font-mono">{{ formatDateTime(backupSettings.last_sent_at) }}</span>
+        </span>
+        <span v-if="backupSettings.next_due_at">Next run:
+          <span class="text-slate-300 font-mono">{{ formatDateTime(backupSettings.next_due_at) }}</span>
+        </span>
+        <span>Local archives: <span class="text-slate-300 font-mono">{{ backupSettings.backup_count ?? 0 }}</span></span>
+        <span v-if="backupSettings.admin_telegram_id">Delivers to: <span class="text-cyan-400 font-mono">{{ backupSettings.admin_telegram_id }}</span></span>
+      </div>
+    </div>
+
     <!-- Admin Audit Log -->
     <div class="bg-slate-900/80 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 p-5 pb-4">
@@ -296,6 +418,11 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api/client'
+import { useToast } from '../composables/useToast'
+import { useConfirm } from '../composables/useConfirm'
+
+const { success: toastSuccess, error: toastError } = useToast()
+const { ask } = useConfirm()
 
 const route = useRoute()
 const activeBasePath = computed(() => {
@@ -314,6 +441,147 @@ const auditOffset = ref(0)
 const auditLimit = ref(25)
 const auditSearch = ref('')
 const auditLoading = ref(false)
+
+// ================= DATABASE BACKUP & RESTORE =================
+const backupSettings = ref({
+  enabled: false,
+  interval_hours: 24,
+  admin_telegram_id: null,
+  last_sent_at: null,
+  next_due_at: null,
+  backup_count: 0,
+})
+const backupForm = ref({
+  enabled: false,
+  interval_hours: 24,
+  admin_telegram_id: '',
+})
+const isSavingBackupSettings = ref(false)
+const isExportingBackup = ref(false)
+const isSendingBackup = ref(false)
+const isImportingBackup = ref(false)
+const importFileInput = ref(null)
+
+const loadBackupStatus = async () => {
+  try {
+    const res = await api.get('/system/backup/status')
+    backupSettings.value = { ...backupSettings.value, ...res.data }
+    backupForm.value = {
+      enabled: Boolean(res.data.enabled),
+      interval_hours: res.data.interval_hours || 24,
+      admin_telegram_id: res.data.admin_telegram_id || '',
+    }
+  } catch (e) {
+    // Non-superusers get 403 — leave defaults
+  }
+}
+
+const saveBackupSettings = async () => {
+  const adminId = String(backupForm.value.admin_telegram_id || '').trim()
+  if (backupForm.value.enabled && !adminId) {
+    toastError('Set the admin Telegram ID to enable automatic delivery.')
+    return
+  }
+  if (adminId && !/^\d+$/.test(adminId)) {
+    toastError('Admin Telegram ID must be numeric.')
+    return
+  }
+  isSavingBackupSettings.value = true
+  try {
+    const res = await api.put('/system/backup/settings', {
+      enabled: backupForm.value.enabled,
+      interval_hours: Math.max(1, Math.min(720, parseInt(backupForm.value.interval_hours, 10) || 24)),
+      admin_telegram_id: adminId || null,
+    })
+    backupSettings.value = { ...backupSettings.value, ...res.data }
+    toastSuccess('Backup settings saved.')
+  } catch (e) {
+    toastError(e.response?.data?.detail || 'Failed to save backup settings')
+  } finally {
+    isSavingBackupSettings.value = false
+  }
+}
+
+const exportBackup = async () => {
+  isExportingBackup.value = true
+  try {
+    const res = await api.get('/system/backup/export', { responseType: 'blob' })
+    const blob = new Blob([res.data], { type: 'application/gzip' })
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    const cd = res.headers['content-disposition'] || ''
+    const match = cd.match(/filename="?([^";]+)"?/)
+    a.download = match ? match[1] : `xrecon_backup_${Date.now()}.json.gz`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    window.URL.revokeObjectURL(url)
+    toastSuccess('Backup generated and downloaded.')
+    await loadBackupStatus()
+  } catch (e) {
+    toastError('Backup export failed')
+  } finally {
+    isExportingBackup.value = false
+  }
+}
+
+const sendBackupNow = async () => {
+  const ok = await ask({
+    title: 'Send database backup to Telegram?',
+    message: `A fresh archive will be sent to ${backupSettings.value.admin_telegram_id || 'the configured admin ID'} via the main bot.`,
+    confirmText: 'Send',
+    type: 'info',
+  })
+  if (!ok) return
+  isSendingBackup.value = true
+  try {
+    const res = await api.post('/system/backup/send')
+    if (res.data.success) {
+      toastSuccess(`Backup sent to ${res.data.sent_to} (${res.data.rows} rows).`)
+    } else {
+      toastError(res.data.error || 'Backup delivery failed')
+    }
+    await loadBackupStatus()
+  } catch (e) {
+    toastError(e.response?.data?.detail || 'Backup delivery failed')
+  } finally {
+    isSendingBackup.value = false
+  }
+}
+
+const triggerImportFile = () => {
+  importFileInput.value?.click()
+}
+
+const onImportFileChosen = async (event) => {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  const ok = await ask({
+    title: 'Restore database from backup?',
+    message: `EVERY table will be REPLACED with the content of "${file.name}". The current data will be lost. Continue?`,
+    confirmText: 'Yes, Replace Everything',
+    type: 'danger',
+  })
+  if (!ok) return
+
+  isImportingBackup.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('confirm', 'REPLACE')
+    const res = await api.post('/system/backup/import', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
+    })
+    toastSuccess(`Restored ${res.data.restored_tables} tables / ${res.data.restored_rows} rows.`)
+  } catch (e) {
+    toastError(e.response?.data?.detail || 'Backup import failed')
+  } finally {
+    isImportingBackup.value = false
+  }
+}
 
 const statusClass = (ok) =>
   ok === undefined || ok === null
@@ -373,6 +641,7 @@ onMounted(async () => {
   }
   await loadLocalFiles()
   await loadAuditLogs(0)
+  await loadBackupStatus()
 })
 
 const loadLocalFiles = async () => {

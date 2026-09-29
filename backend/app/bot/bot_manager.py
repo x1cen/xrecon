@@ -324,6 +324,23 @@ class BotManager:
         except Exception as e:
             return False, str(e)
 
+    async def send_admin_document(
+        self, user_id: int, file_path: str, caption: str = ""
+    ) -> Tuple[bool, Optional[str]]:
+        """Send a file (e.g. database backup archive) to the admin's Telegram ID."""
+        if not self.app or not self.is_running:
+            raise RuntimeError("Bot is not running")
+        try:
+            await self.app.send_document(
+                chat_id=user_id,
+                document=file_path,
+                caption=caption or None,
+                force_document=True,
+            )
+            return True, None
+        except Exception as e:
+            return False, str(e)
+
     # ================= FORCED JOIN VERIFICATION =================
 
     async def _check_forced_join(self, user_id: int, message_or_cq, send_prompt: bool = True) -> bool:

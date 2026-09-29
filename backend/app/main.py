@@ -95,9 +95,27 @@ async def lifespan(app: FastAPI):
     result_bot_manager = ResultBotManager.get_instance()
     asyncio.create_task(result_bot_manager.start())
 
+    # 6. Scheduled database backups (disabled by default; the admin opts in
+    #    from the dashboard). The ticker only acts when backup_enabled=true.
+    async def _backup_scheduler():
+        from app.services.backup_service import run_scheduled_backup_tick, SCHEDULER_TICK_MINUTES
+
+        logger.info("Backup scheduler started (automatic backups are OFF until enabled).")
+        while True:
+            await asyncio.sleep(SCHEDULER_TICK_MINUTES * 60)
+            try:
+                result = await run_scheduled_backup_tick()
+                if result:
+                    logger.info(f"Scheduled backup tick: {result}")
+            except Exception as e:
+                logger.error(f"Scheduled backup failed: {e}")
+
+    backup_scheduler_task = asyncio.create_task(_backup_scheduler())
+
     yield
 
     # Shutdown
+    backup_scheduler_task.cancel()
     await result_bot_manager.stop()
     await bot_manager.stop()
     await engine.dispose()
