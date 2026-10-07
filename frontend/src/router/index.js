@@ -12,6 +12,7 @@ import AccessRestrictedView from '../views/AccessRestrictedView.vue'
 import TokenDetailView from '../views/TokenDetailView.vue'
 import TokenUsageView from '../views/TokenUsageView.vue'
 import BotView from '../views/BotView.vue'
+import PaymentView from '../views/PaymentView.vue'
 
 let cachedAuthorizedPath = null
 
@@ -98,6 +99,11 @@ const routes = [
         path: 'bot',
         name: 'Bot',
         component: BotView,
+      },
+      {
+        path: 'payments',
+        name: 'Payments',
+        component: PaymentView,
       },
     ],
   },

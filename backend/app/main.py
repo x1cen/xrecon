@@ -23,6 +23,7 @@ from app.api.datasets import router as datasets_router
 from app.api.tokens import router as tokens_router
 from app.api.search import router as search_router
 from app.api.bot import router as bot_router
+from app.api.payments import router as payments_router
 from app.bot.bot_manager import BotManager
 
 # Configure logging (console + rotating files + structured security log)
@@ -187,6 +188,7 @@ app.include_router(datasets_router, prefix=settings.API_V1_STR)
 app.include_router(tokens_router, prefix=settings.API_V1_STR)
 app.include_router(search_router, prefix=settings.API_V1_STR)
 app.include_router(bot_router, prefix=settings.API_V1_STR)
+app.include_router(payments_router, prefix=settings.API_V1_STR)
 
 
 # Root redirect to active dashboard base path

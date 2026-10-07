@@ -45,6 +45,13 @@ def build_start_menu_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton(
+                text=t("btn_buy_coins", lang),
+                callback_data="nav:buy",
+                style=BTN_SUCCESS,
+            ),
+        ],
+        [
+            InlineKeyboardButton(
                 text=t("btn_wallet", lang),
                 callback_data="nav:wallet",
                 style=BTN_SUCCESS,
@@ -216,10 +223,121 @@ def build_wallet_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
+                text=t("btn_buy_coins", lang),
+                callback_data="nav:buy",
+                style=BTN_SUCCESS,
+            ),
+            InlineKeyboardButton(
+                text=t("btn_payment_history", lang),
+                callback_data="nav:pay_history",
+                style=BTN_PRIMARY,
+            ),
+        ],
+        [
+            InlineKeyboardButton(
                 text=t("back_to_datasets", lang),
                 callback_data="nav:datasets",
                 style=BTN_PRIMARY,
             )
+        ]
+    ])
+
+
+def build_packages_keyboard(
+    packages: List[Dict[str, Any]],
+    lang: str = "fa",
+    page: int = 1,
+    per_page: int = 6,
+) -> InlineKeyboardMarkup:
+    """Builds the paginated coin package picker (2 packages per row)."""
+    total = len(packages)
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+
+    start = (page - 1) * per_page
+    page_items = packages[start : start + per_page]
+
+    rows = []
+    row = []
+    for pkg in page_items:
+        currency = pkg.get("currency") or ""
+        price_label = f"{pkg.get('price')} {currency}".strip()
+        label = f"{pkg.get('name')} — {pkg.get('coins')} ⛁ ({price_label})"
+        row.append(
+            InlineKeyboardButton(
+                text=label,
+                callback_data=f"buy:{pkg.get('id')}",
+                style=BTN_DEFAULT,
+            )
+        )
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+
+    if total_pages > 1:
+        nav_row = []
+        if page > 1:
+            nav_row.append(InlineKeyboardButton(text="<", callback_data=f"buy_p:{page - 1}", style=BTN_PRIMARY))
+        nav_row.append(InlineKeyboardButton(text=f"{page} / {total_pages}", callback_data="noop"))
+        if page < total_pages:
+            nav_row.append(InlineKeyboardButton(text=">", callback_data=f"buy_p:{page + 1}", style=BTN_PRIMARY))
+        rows.append(nav_row)
+
+    rows.append([
+        InlineKeyboardButton(text=t("btn_payment_history", lang), callback_data="nav:pay_history", style=BTN_PRIMARY),
+        InlineKeyboardButton(text=t("btn_main_menu", lang), callback_data="nav:main_menu", style=BTN_DANGER),
+    ])
+    return InlineKeyboardMarkup(rows)
+
+
+def build_package_pay_keyboard(tx_id: int, pay_url: str, lang: str = "fa") -> InlineKeyboardMarkup:
+    """Payment link button plus a cancel button for a pending purchase."""
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(text=t("btn_pay_now", lang), url=pay_url)],
+        [
+            InlineKeyboardButton(
+                text=t("cancel", lang),
+                callback_data=f"buy_cancel:{tx_id}",
+                style=BTN_DANGER,
+            )
+        ],
+    ])
+
+
+def build_payment_status_keyboard(order_id: str, lang: str = "fa") -> InlineKeyboardMarkup:
+    """Re-check button for the payment status deep-link view."""
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                text=t("btn_check_payment", lang),
+                callback_data=f"pay_check:{order_id}",
+                style=BTN_PRIMARY,
+            ),
+            InlineKeyboardButton(
+                text=t("btn_main_menu", lang),
+                callback_data="nav:main_menu",
+                style=BTN_DANGER,
+            ),
+        ]
+    ])
+
+
+def build_payment_history_keyboard(lang: str = "fa") -> InlineKeyboardMarkup:
+    """Keyboard for the user's payment history view."""
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                text=t("btn_buy_coins", lang),
+                callback_data="nav:buy",
+                style=BTN_SUCCESS,
+            ),
+            InlineKeyboardButton(
+                text=t("btn_main_menu", lang),
+                callback_data="nav:main_menu",
+                style=BTN_DANGER,
+            ),
         ]
     ])
 

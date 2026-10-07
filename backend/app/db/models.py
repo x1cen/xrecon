@@ -254,3 +254,81 @@ class ForcedJoinVerificationLog(Base):
     channel_title = Column(String(255), nullable=True)
     invite_link = Column(String(500), nullable=True)
     verified_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)
+
+
+class PaymentSettings(Base):
+    """Singleton row (id=1) holding the OxaPay gateway configuration."""
+    __tablename__ = "payment_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    is_enabled = Column(Boolean, default=False, nullable=False)
+    # Write-only secret: the dashboard never receives the raw key back.
+    merchant_api_key = Column(String(255), nullable=True, default="")
+    sandbox = Column(Boolean, default=False, nullable=False)
+    currency = Column(String(10), default="USD", nullable=False)
+    # Public base URL used to build the OxaPay callback_url; empty falls back
+    # to settings.PUBLIC_API_BASE_URL from the .env configuration.
+    callback_base_url = Column(String(512), nullable=True, default="")
+    # Where the payer is redirected after payment (e.g. the Telegram bot deep link).
+    return_url = Column(String(512), nullable=True, default="")
+
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(
+        DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow
+    )
+
+
+class PaymentPackage(Base):
+    """Buyable coin package configured by the admin in the dashboard."""
+    __tablename__ = "payment_packages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(255), nullable=False)
+    coins = Column(Integer, nullable=False)          # coins granted after purchase
+    price = Column(Float, nullable=False)            # price charged via OxaPay
+    currency = Column(String(10), nullable=True)     # overrides PaymentSettings.currency when set
+    description = Column(String(500), nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(
+        DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow
+    )
+
+    transactions = relationship("PaymentTransaction", back_populates="package")
+
+
+class PaymentTransaction(Base):
+    """
+    One OxaPay payment session. Package name/coins/price are snapshotted at
+    creation time so later package edits/deletions never rewrite history.
+    Status mirrors OxaPay's lifecycle (lowercase): pending, new, waiting,
+    paying, paid, manual_accept, underpaid, refunding, refunded, expired —
+    plus locally-set 'canceled'.
+    """
+    __tablename__ = "payment_transactions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    order_id = Column(String(100), unique=True, index=True, nullable=False)
+    track_id = Column(String(100), unique=True, index=True, nullable=True)  # OxaPay session id
+    user_id = Column(BigInteger, nullable=False, index=True)
+    package_id = Column(
+        Integer, ForeignKey("payment_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    package_name = Column(String(255), nullable=False)
+    coins = Column(Integer, nullable=False)
+    amount = Column(Float, nullable=False)
+    currency = Column(String(10), default="USD", nullable=False)
+    status = Column(String(30), default="pending", nullable=False, index=True)
+    payment_url = Column(String(1024), nullable=True)
+    paid_amount = Column(Float, nullable=True)
+    meta = Column(JSON, nullable=True)               # webhook payloads / tx hashes / network info
+    canceled_by = Column(Integer, nullable=True)     # admin user id (local cancel)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)
+    updated_at = Column(
+        DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow
+    )
+    paid_at = Column(DateTime, nullable=True, index=True)
+    expires_at = Column(DateTime, nullable=True)
+
+    package = relationship("PaymentPackage", back_populates="transactions")

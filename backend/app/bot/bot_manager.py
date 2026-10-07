@@ -66,9 +66,22 @@ from app.bot.keyboards import (
     build_captcha_keyboard,
     build_results_keyboard,
     build_result_link_keyboard,
+    build_packages_keyboard,
+    build_package_pay_keyboard,
+    build_payment_status_keyboard,
+    build_payment_history_keyboard,
 )
 from app.services.result_bot_service import send_protected_result
 from app.services.redis_service import incr_bot_event
+from app.services.payment_service import (
+    cancel_transaction,
+    create_package_invoice,
+    get_transaction_by_order_id,
+    get_transaction,
+    list_active_packages,
+    list_user_transactions,
+    resync_transaction,
+)
 from app.bot.aliases import alias_map
 
 logger = logging.getLogger("xrecon.bot")
@@ -88,6 +101,31 @@ def _clean_alert_text(text: str) -> str:
     # Strip bold, italic, code, strikethrough markdown
     clean = clean.replace("**", "").replace("*", "").replace("__", "").replace("_", "").replace("`", "").replace("~", "")
     return clean.strip()
+
+
+# Payment status -> display emoji (labels come from i18n pay_status_{status})
+PAYMENT_STATUS_EMOJI = {
+    "pending": "⏳",
+    "new": "⏳",
+    "waiting": "⏳",
+    "paying": "💳",
+    "paid": "✅",
+    "manual_accept": "✅",
+    "underpaid": "⚠️",
+    "refunding": "↩️",
+    "refunded": "↩️",
+    "expired": "⛔",
+    "canceled": "❌",
+    "failed": "❌",
+}
+
+
+def payment_status_display(status: str, lang: str) -> Tuple[str, str]:
+    """(emoji, localized label) for a normalized payment status."""
+    status = (status or "pending").lower()
+    emoji = PAYMENT_STATUS_EMOJI.get(status, "•")
+    label = t(f"pay_status_{status}", lang=lang)
+    return emoji, label
 
 
 class BotManager:
@@ -507,6 +545,7 @@ class BotManager:
 
             # Check if referral code is passed: e.g. /start ref_123456
             inviter_id = None
+            pay_order_id = None
             if len(message.command) > 1:
                 arg = message.command[1]
                 if arg.startswith("ref_"):
@@ -514,6 +553,9 @@ class BotManager:
                         inviter_id = int(arg.replace("ref_", ""))
                     except Exception:
                         pass
+                elif arg.startswith("pay_"):
+                    # Deep link back from the OxaPay payment page: /start pay_{order_id}
+                    pay_order_id = arg.replace("pay_", "", 1).strip()
 
             first_name = message.from_user.first_name if message.from_user else ""
             username = message.from_user.username if message.from_user else None
@@ -539,6 +581,11 @@ class BotManager:
             # Check forced-join
             passed_fjoin = await self._check_forced_join(user_id, message)
             if not passed_fjoin:
+                return
+
+            # Deep link from the payment page: show the payment status view
+            if pay_order_id:
+                await self._send_payment_status(message, user_id, pay_order_id, lang, edit=False)
                 return
 
             await self._send_main_menu(message, user_id, lang)
@@ -770,6 +817,69 @@ class BotManager:
             if data == "nav:wallet":
                 await cq.answer()
                 await self._send_wallet_view(cq.message, user_id, lang, edit=True)
+                return
+
+            # ===== PAYMENTS: coin purchase flow =====
+
+            # Coin packages picker
+            if data == "nav:buy":
+                await cq.answer()
+                await self._send_packages_view(cq.message, user_id, lang, edit=True)
+                return
+
+            # Packages pagination: buy_p:{page}
+            if data.startswith("buy_p:"):
+                try:
+                    page = int(data.split(":")[1])
+                except Exception:
+                    page = 1
+                await self._send_packages_view(cq.message, user_id, lang, edit=True, page=page)
+                await cq.answer()
+                return
+
+            # Package selected: buy:{package_id}
+            if data.startswith("buy:"):
+                try:
+                    package_id = int(data.split(":")[1])
+                except Exception:
+                    await cq.answer()
+                    return
+                await self._handle_buy_package(cq, user_id, package_id, lang)
+                return
+
+            # Cancel a pending purchase: buy_cancel:{tx_id}
+            if data.startswith("buy_cancel:"):
+                try:
+                    tx_id = int(data.split(":")[1])
+                except Exception:
+                    await cq.answer()
+                    return
+                async with AsyncSessionLocal() as db:
+                    tx = await get_transaction(db, tx_id)
+                    if not tx or tx.user_id != user_id:
+                        await cq.answer("Order not found.", show_alert=True)
+                        return
+                    ok = await cancel_transaction(db, tx, admin_user_id=None)
+                await cq.answer(
+                    _clean_alert_text(t("buy_canceled", lang=lang)) if ok
+                    else _clean_alert_text(t("buy_cancel_failed", lang=lang)),
+                    show_alert=not ok,
+                )
+                if ok:
+                    await self._send_packages_view(cq.message, user_id, lang, edit=True)
+                return
+
+            # Payment history: nav:pay_history
+            if data == "nav:pay_history":
+                await cq.answer()
+                await self._send_payment_history(cq.message, user_id, lang, edit=True)
+                return
+
+            # Re-check a payment status: pay_check:{order_id}
+            if data.startswith("pay_check:"):
+                order_id = data.split(":", 1)[1]
+                await cq.answer()
+                await self._handle_payment_check(cq, user_id, order_id, lang)
                 return
 
             # Datasets pagination: ds_p:{page}
@@ -1024,6 +1134,170 @@ class BotManager:
             except Exception:
                 pass
         await message.reply_text(text, reply_markup=kb)
+
+    # ================= PAYMENTS: COIN PURCHASE =================
+
+    async def _send_packages_view(self, message: Message, user_id: int, lang: str, edit: bool = False, page: int = 1):
+        """Shows the active coin packages a user can buy via OxaPay."""
+        user_coins = await get_user_coins(user_id)
+
+        async with AsyncSessionLocal() as db:
+            packages = await list_active_packages(db)
+
+        if not packages:
+            text = t("buy_unavailable", lang=lang)
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton(text=t("btn_main_menu", lang), callback_data="nav:main_menu", style=BTN_DANGER)]
+            ])
+        else:
+            text = t("buy_title", lang=lang, coins=user_coins)
+            pkg_dicts = [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "coins": p.coins,
+                    "price": p.price,
+                    "currency": p.currency,
+                }
+                for p in packages
+            ]
+            kb = build_packages_keyboard(pkg_dicts, lang=lang, page=page)
+
+        if edit:
+            try:
+                await message.edit_text(text, reply_markup=kb)
+                return
+            except Exception:
+                pass
+        await message.reply_text(text, reply_markup=kb)
+
+    async def _handle_buy_package(self, cq: CallbackQuery, user_id: int, package_id: int, lang: str) -> None:
+        """Creates an OxaPay invoice for the selected package and shows the pay link."""
+        async with AsyncSessionLocal() as db:
+            packages = await list_active_packages(db)
+            pkg = next((p for p in packages if p.id == package_id), None)
+            if not pkg:
+                await cq.answer(_clean_alert_text(t("buy_unavailable", lang=lang)), show_alert=True)
+                return
+
+            bot_username = (self.bot_info or {}).get("username") if isinstance(self.bot_info, dict) else None
+            tx, err = await create_package_invoice(db, user_id, pkg, bot_username=bot_username)
+
+        if err or not tx:
+            # i18n keys vs. raw gateway error messages
+            if err in ("payments_disabled", "payments_not_configured"):
+                alert = t(err, lang=lang)
+            else:
+                alert = t("invoice_error", lang=lang, error=err or "unknown error")
+            await cq.answer(_clean_alert_text(alert), show_alert=True)
+            return
+
+        incr_bot_event("invoices_created")
+
+        text = t(
+            "payment_invoice_created",
+            lang=lang,
+            name=tx.package_name,
+            coins=tx.coins,
+            amount=tx.amount,
+            currency=tx.currency,
+        )
+        kb = build_package_pay_keyboard(tx.id, tx.payment_url or "https://oxapay.com", lang=lang)
+        try:
+            await cq.message.edit_text(text, reply_markup=kb)
+        except Exception:
+            pass
+        await cq.answer()
+
+    async def _send_payment_history(self, message: Message, user_id: int, lang: str, edit: bool = False):
+        """Shows the user's own payment log (last 10 purchases)."""
+        async with AsyncSessionLocal() as db:
+            txs = await list_user_transactions(db, user_id, limit=10)
+
+        if not txs:
+            text = t("pay_history_empty", lang=lang)
+        else:
+            lines = []
+            for tx in txs:
+                emoji, label = payment_status_display(tx.status, lang)
+                date_str = tx.created_at.strftime("%Y-%m-%d %H:%M") if tx.created_at else "—"
+                lines.append(
+                    t(
+                        "pay_history_item",
+                        lang=lang,
+                        date=date_str,
+                        status_emoji=emoji,
+                        status_label=label,
+                        package_name=tx.package_name,
+                        coins=tx.coins,
+                        amount=tx.amount,
+                        currency=tx.currency,
+                    )
+                )
+            text = t("pay_history_title", lang=lang, history="\n\n".join(lines))
+
+        kb = build_payment_history_keyboard(lang=lang)
+        if edit:
+            try:
+                await message.edit_text(text, reply_markup=kb)
+                return
+            except Exception:
+                pass
+        await message.reply_text(text, reply_markup=kb)
+
+    async def _send_payment_status(self, message: Message, user_id: int, order_id: str, lang: str, edit: bool = True):
+        """Renders the status view of one of the user's own payments."""
+        async with AsyncSessionLocal() as db:
+            tx = await get_transaction_by_order_id(db, order_id)
+
+        if not tx or tx.user_id != user_id:
+            await message.reply_text(t("pay_history_empty", lang=lang))
+            return
+
+        emoji, label = payment_status_display(tx.status, lang)
+        date_str = tx.created_at.strftime("%Y-%m-%d %H:%M") if tx.created_at else "—"
+        text = t(
+            "payment_status_view",
+            lang=lang,
+            package=tx.package_name,
+            amount=tx.amount,
+            currency=tx.currency,
+            status_emoji=emoji,
+            status_label=label,
+            date=date_str,
+        )
+        kb = build_payment_status_keyboard(tx.order_id, lang=lang)
+
+        if edit:
+            try:
+                await message.edit_text(text, reply_markup=kb)
+                return
+            except Exception:
+                pass
+        await message.reply_text(text, reply_markup=kb)
+
+    async def _handle_payment_check(self, cq: CallbackQuery, user_id: int, order_id: str, lang: str) -> None:
+        """Pulls the authoritative status from OxaPay and credits coins if paid."""
+        async with AsyncSessionLocal() as db:
+            tx = await get_transaction_by_order_id(db, order_id)
+            if not tx or tx.user_id != user_id:
+                await cq.answer("Order not found.", show_alert=True)
+                return
+            if not tx.track_id:
+                await self._send_payment_status(cq.message, user_id, order_id, lang, edit=True)
+                return
+            result = await resync_transaction(db, tx)
+
+        if not result.get("ok"):
+            await cq.answer(_clean_alert_text(t("pay_check_failed", lang=lang)), show_alert=True)
+            return
+
+        granted = (result.get("result") or {}).get("granted")
+        await self._send_payment_status(cq.message, user_id, order_id, lang, edit=True)
+        if granted:
+            await cq.answer(_clean_alert_text(t("payment_success_alert", lang=lang)), show_alert=True)
+        else:
+            await cq.answer()
 
     # ================= CAPTCHA CLICK LOGIC =================
 

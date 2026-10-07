@@ -239,15 +239,31 @@ async def init_db():
 
             res = await conn.execute(text("SELECT id FROM bot_settings WHERE id = 1"))
             if not res.scalar_one_or_none():
+                # Every NOT NULL column must be provided — on a fresh Postgres
+                # database a failed INSERT aborts the whole migration transaction.
                 await conn.execute(
                     text(
-                        "INSERT INTO bot_settings (id, is_enabled, bot_token, allowed_datasets, dataset_fields, initial_user_coins, referral_reward_coins, default_field_cost, dataset_field_costs, forced_join_enabled, forced_join_bot_token, forced_join_api_endpoint, forced_join_channels, created_at, updated_at) "
-                        "VALUES (1, false, '', '[]', '{}', 100, 10, 5, '{}', false, '', 'https://api.telegram.org', '[]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                        "INSERT INTO bot_settings (id, is_enabled, bot_token, allowed_datasets, dataset_fields, initial_user_coins, referral_reward_coins, default_field_cost, dataset_field_costs, forced_join_enabled, forced_join_bot_token, forced_join_api_endpoint, forced_join_channels, result_bot_enabled, result_bot_token, result_bot_username, result_bot_api_endpoint, created_at, updated_at) "
+                        "VALUES (1, false, '', '[]', '{}', 100, 10, 5, '{}', false, '', 'https://api.telegram.org', '[]', false, '', '', 'https://api.telegram.org', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                     )
                 )
                 logger.info("Initialized default bot_settings record (id=1)")
         except Exception as e:
             logger.warning(f"Could not initialize bot_settings row: {e}")
+
+        # Ensure payment_settings singleton row exists (OxaPay gateway config)
+        try:
+            res = await conn.execute(text("SELECT id FROM payment_settings WHERE id = 1"))
+            if not res.scalar_one_or_none():
+                await conn.execute(
+                    text(
+                        "INSERT INTO payment_settings (id, is_enabled, merchant_api_key, sandbox, currency, callback_base_url, return_url, created_at, updated_at) "
+                        "VALUES (1, false, '', false, 'USD', '', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                    )
+                )
+                logger.info("Initialized default payment_settings record (id=1)")
+        except Exception as e:
+            logger.warning(f"Could not initialize payment_settings row: {e}")
 
         # Migration: add is_banned, banned_until, is_exempt_from_forced_join, allowed_datasets to bot_users if missing
         try:

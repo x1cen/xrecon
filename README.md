@@ -52,6 +52,11 @@ XRecon is an enterprise-grade platform built with **Python (FastAPI)**, **ClickH
    - Frontend built and packaged using **Bun**.
    - Fully containerized via **Docker Compose** with environment-driven volumes and port bindings.
 
+7. **OxaPay Payment Gateway (Coin Purchases):**
+   - Admin-configurable coin packages (name, coins, price) sold inside the Telegram bot via hosted OxaPay payment links.
+   - Advanced tabbed Payments dashboard: revenue & order analytics (SVG charts, status distribution, package performance), a full transaction ledger (filter, search, cancel open orders, re-sync status from OxaPay), and package CRUD.
+   - HMAC-SHA512-verified payment webhooks (`/api/v1/payments/webhook`) with exactly-once coin crediting, plus an OxaPay status re-sync fallback and user-side payment history in the bot.
+
 ---
 
 ## Quick Start with Docker Compose

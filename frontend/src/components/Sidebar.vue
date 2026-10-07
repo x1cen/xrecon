@@ -159,6 +159,14 @@ const BotIcon = {
   },
 }
 
+const PaymentIcon = {
+  render() {
+    return h('svg', { fill: 'none', stroke: 'currentColor', viewBox: '0 0 24 24' }, [
+      h('path', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': '2', d: 'M3 10h18M6 6h12a3 3 0 013 3v6a3 3 0 01-3 3H6a3 3 0 01-3-3V9a3 3 0 013-3zm1 9h4' }),
+    ])
+  },
+}
+
 const navItems = computed(() => [
   {
     name: 'Datasets',
@@ -183,6 +191,12 @@ const navItems = computed(() => [
     label: 'Telegram Bot',
     to: `/${activeBasePath.value}/bot`,
     icon: BotIcon,
+  },
+  {
+    name: 'Payments',
+    label: 'Payment & Packages',
+    to: `/${activeBasePath.value}/payments`,
+    icon: PaymentIcon,
   },
   {
     name: 'System',

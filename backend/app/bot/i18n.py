@@ -114,6 +114,56 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         ),
         "query_too_short": "طول عبارت جستجو باید حداقل ۲ کاراکتر باشد.",
         "search_disabled": "این دیتاست در ربات غیرفعال است.",
+        # ===== Payments / Coin Purchase =====
+        "btn_buy_coins": "خرید سکه",
+        "btn_payment_history": "تاریخچه پرداخت",
+        "buy_title": "پکیج مورد نظر برای خرید سکه را انتخاب کنید:\n\nموجودی فعلی شما: **{coins}** سکه",
+        "buy_unavailable": "در حال حاضر هیچ پکیجی برای خرید موجود نیست.",
+        "payments_disabled": "خرید سکه در حال حاضر غیرفعال است. لطفاً بعداً تلاش کنید.",
+        "payments_not_configured": "درگاه پرداخت هنوز پیکربندی نشده است. لطفاً با پشتیبانی تماس بگیرید.",
+        "payment_invoice_created": (
+            "**فاکتور پرداخت ساخته شد**\n\n"
+            "پکیج: **{name}**\n"
+            "سکه‌ها: **{coins}** سکه\n"
+            "مبلغ: **{amount}** {currency}\n\n"
+            "پس از پرداخت، سکه‌ها به‌صورت خودکار به کیف پول شما اضافه می‌شوند."
+        ),
+        "invoice_error": "ساخت فاکتور پرداخت با خطا مواجه شد:\n{error}",
+        "btn_pay_now": "پرداخت آنلاین",
+        "buy_canceled": "سفارش خرید لغو شد.",
+        "buy_cancel_failed": "این سفارش قابل لغو نیست (پرداخت‌شده یا نهایی شده است).",
+        "pay_history_title": "**تاریخچه پرداخت‌های شما**\n\n{history}",
+        "pay_history_empty": "هنوز هیچ پرداختی برای حساب شما ثبت نشده است.",
+        "pay_history_item": "`{date}` | {status_emoji} **{status_label}**\n　• {package_name} → **+{coins}** سکه | **{amount}** {currency}",
+        "payment_success_notify": (
+            "✅ پرداخت شما با موفقیت تایید شد!\n\n"
+            "پکیج: **{package}**\n"
+            "**+{coins}** سکه به کیف پول شما اضافه شد.\n"
+            "موجودی فعلی: **{balance}** سکه"
+        ),
+        "payment_success_alert": "پرداخت تایید شد؛ سکه‌ها به کیف پول شما اضافه شدند.",
+        "oxapay_key_valid": "Merchant API key is valid.",
+        "payment_status_view": (
+            "**وضعیت پرداخت**\n\n"
+            "پکیج: **{package}**\n"
+            "مبلغ: **{amount}** {currency}\n"
+            "وضعیت: {status_emoji} **{status_label}**\n"
+            "تاریخ: `{date}`"
+        ),
+        "btn_check_payment": "بررسی وضعیت پرداخت",
+        "pay_check_failed": "بررسی وضعیت پرداخت با خطا مواجه شد. لطفاً بعداً تلاش کنید.",
+        "pay_status_pending": "در انتظار پرداخت",
+        "pay_status_new": "در انتظار انتخاب ارز",
+        "pay_status_waiting": "در انتظار واریز",
+        "pay_status_paying": "در حال پرداخت",
+        "pay_status_paid": "پرداخت شده",
+        "pay_status_manual_accept": "تایید شده",
+        "pay_status_underpaid": "پرداخت ناقص",
+        "pay_status_refunding": "در حال استرداد",
+        "pay_status_refunded": "استرداد شده",
+        "pay_status_expired": "منقضی شده",
+        "pay_status_canceled": "لغو شده",
+        "pay_status_failed": "ناموفق",
     },
     "en": {
         "choose_lang": "Please select your language / لطفاً زبان خود را انتخاب کنید:",
@@ -223,6 +273,56 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "btn_wallet": "Wallet & Referrals",
         "query_too_short": "Query must be at least 2 characters long.",
         "search_disabled": "This dataset is currently disabled.",
+        # ===== Payments / Coin Purchase =====
+        "btn_buy_coins": "Buy Coins",
+        "btn_payment_history": "Payment History",
+        "buy_title": "Select a package to purchase coins:\n\nYour current balance: **{coins}** coins",
+        "buy_unavailable": "No packages are available for purchase right now.",
+        "payments_disabled": "Coin purchases are currently disabled. Please try again later.",
+        "payments_not_configured": "The payment gateway is not configured yet. Please contact support.",
+        "payment_invoice_created": (
+            "**Payment invoice created**\n\n"
+            "Package: **{name}**\n"
+            "Coins: **{coins}**\n"
+            "Amount: **{amount}** {currency}\n\n"
+            "After payment, coins are automatically credited to your wallet."
+        ),
+        "invoice_error": "Payment invoice creation failed:\n{error}",
+        "btn_pay_now": "Pay Online",
+        "buy_canceled": "Purchase order canceled.",
+        "buy_cancel_failed": "This order cannot be canceled (already paid or final).",
+        "pay_history_title": "**Your Payment History**\n\n{history}",
+        "pay_history_empty": "No payments have been recorded for your account yet.",
+        "pay_history_item": "`{date}` | {status_emoji} **{status_label}**\n　• {package_name} → **+{coins}** coins | **{amount}** {currency}",
+        "payment_success_notify": (
+            "✅ Your payment was confirmed!\n\n"
+            "Package: **{package}**\n"
+            "**+{coins}** coins were added to your wallet.\n"
+            "Current balance: **{balance}** coins"
+        ),
+        "payment_success_alert": "Payment confirmed; coins have been credited to your wallet.",
+        "oxapay_key_valid": "Merchant API key is valid.",
+        "payment_status_view": (
+            "**Payment Status**\n\n"
+            "Package: **{package}**\n"
+            "Amount: **{amount}** {currency}\n"
+            "Status: {status_emoji} **{status_label}**\n"
+            "Date: `{date}`"
+        ),
+        "btn_check_payment": "Check Payment Status",
+        "pay_check_failed": "Payment status check failed. Please try again later.",
+        "pay_status_pending": "Awaiting payment",
+        "pay_status_new": "Awaiting currency choice",
+        "pay_status_waiting": "Awaiting deposit",
+        "pay_status_paying": "Paying",
+        "pay_status_paid": "Paid",
+        "pay_status_manual_accept": "Confirmed",
+        "pay_status_underpaid": "Underpaid",
+        "pay_status_refunding": "Refunding",
+        "pay_status_refunded": "Refunded",
+        "pay_status_expired": "Expired",
+        "pay_status_canceled": "Canceled",
+        "pay_status_failed": "Failed",
     },
 }
 
