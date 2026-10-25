@@ -155,6 +155,15 @@ async def get_bot_settings(
     manager = BotManager.get_instance()
     status_info = manager.get_status()
 
+    if not status_info.get("bot_info") and settings.bot_token:
+        try:
+            from app.services.forced_join_service import get_bot_api_me
+            ok_me, info_me, _ = await get_bot_api_me(settings.bot_token)
+            if ok_me and info_me:
+                status_info["bot_info"] = info_me
+        except Exception:
+            pass
+
     return _build_settings_response(settings, status_info)
 
 

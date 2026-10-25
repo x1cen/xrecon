@@ -142,10 +142,23 @@
             <!-- Right: URLs -->
             <div class="space-y-4">
               <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Callback Base URL
-                  <span class="text-[10px] text-slate-500 font-normal">(public HTTPS address of this server; empty = PUBLIC_API_BASE_URL)</span>
-                </label>
+                <div class="flex items-center justify-between mb-1.5">
+                  <label class="block text-xs font-semibold text-slate-300">
+                    Callback Base URL
+                    <span class="text-[10px] text-slate-500 font-normal">(public HTTPS address of this server)</span>
+                  </label>
+                  <button
+                    type="button"
+                    @click="fillCallbackFromCurrentUrl"
+                    class="text-[11px] text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 px-2 py-0.5 rounded-lg transition-colors flex items-center gap-1 font-medium"
+                    title="Fill with current browser address"
+                  >
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                    </svg>
+                    Use Current URL
+                  </button>
+                </div>
                 <input
                   type="text"
                   v-model="settingsForm.callback_base_url"
@@ -162,7 +175,7 @@
                 </label>
                 <div class="flex items-center gap-2">
                   <code class="flex-1 block bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-300 font-mono truncate" :class="!webhookUrl ? 'text-rose-400' : ''">
-                    {{ webhookUrl || '⚠ Configure Callback Base URL or PUBLIC_API_BASE_URL first' }}
+                    {{ webhookUrl || '⚠ Configure Callback Base URL first' }}
                   </code>
                   <button
                     v-if="webhookUrl"
@@ -181,10 +194,28 @@
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Return URL
-                  <span class="text-[10px] text-slate-500 font-normal">(optional — where users land after paying; empty = back to the bot)</span>
-                </label>
+                <div class="flex items-center justify-between mb-1.5">
+                  <label class="block text-xs font-semibold text-slate-300">
+                    Return URL
+                    <span class="text-[10px] text-slate-500 font-normal">(where users land after paying; empty = back to the bot)</span>
+                  </label>
+                  <button
+                    type="button"
+                    @click="fillReturnUrlFromBot"
+                    :disabled="isLoadingBotUsername"
+                    class="text-[11px] text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 px-2 py-0.5 rounded-lg transition-colors flex items-center gap-1 font-medium disabled:opacity-50"
+                    title="Fill from main Telegram bot username"
+                  >
+                    <svg v-if="isLoadingBotUsername" class="animate-spin w-3 h-3 text-indigo-400" viewBox="0 0 24 24" fill="none">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                    </svg>
+                    <svg v-else class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                    </svg>
+                    Use Main Bot
+                  </button>
+                </div>
                 <input
                   type="text"
                   v-model="settingsForm.return_url"
@@ -674,12 +705,16 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { usePaymentStore } from '../stores/payment'
+import { useBotStore } from '../stores/bot'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 
 const paymentStore = usePaymentStore()
+const botStore = useBotStore()
 const { success, error: toastError, info } = useToast()
 const { ask } = useConfirm()
+
+const isLoadingBotUsername = ref(false)
 
 // ================= TABS =================
 const activeTab = ref('overview') // 'overview' | 'transactions' | 'packages'
@@ -730,7 +765,42 @@ const isSettingsDirty = computed(() => {
   return JSON.stringify(settingsForm.value) !== settingsSnapshot.value
 })
 
-const webhookUrl = computed(() => paymentStore.settings.webhook_url || '')
+const webhookUrl = computed(() => {
+  const base = (settingsForm.value.callback_base_url || paymentStore.settings.callback_base_url || '').trim().replace(/\/+$/, '')
+  if (!base) return ''
+  return `${base}/api/v1/payments/webhook`
+})
+
+const fillCallbackFromCurrentUrl = () => {
+  const currentOrigin = window.location.origin.replace(/\/+$/, '')
+  settingsForm.value.callback_base_url = currentOrigin
+  success(`Callback Base URL set to: ${currentOrigin}`)
+}
+
+const fillReturnUrlFromBot = async () => {
+  isLoadingBotUsername.value = true
+  try {
+    let username = botStore.settings?.bot_info?.username || botStore.settings?.result_bot_username
+    if (!username) {
+      const res = await botStore.fetchSettings()
+      if (res.success && res.data) {
+        username = res.data.bot_info?.username || res.data.result_bot_username
+      }
+    }
+
+    if (username) {
+      const cleanUser = username.replace(/^@/, '')
+      settingsForm.value.return_url = `https://t.me/${cleanUser}`
+      success(`Return URL set to: https://t.me/${cleanUser}`)
+    } else {
+      toastError('Could not find Telegram bot username. Please ensure your bot token is set in Bot Settings.')
+    }
+  } catch (err) {
+    toastError('Failed to fetch bot settings.')
+  } finally {
+    isLoadingBotUsername.value = false
+  }
+}
 
 const loadSettings = async () => {
   const res = await paymentStore.fetchSettings()
