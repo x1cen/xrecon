@@ -854,7 +854,7 @@ class BotManager:
                 return
 
             # If user has a pending referral or onboarding, block other navigation until captcha & fjoin are complete
-            if not data.startswith("cpt:") and not data.startswith("set_lang:") and not data.startswith("fjoin:"):
+            if not data.startswith("cap:") and not data.startswith("cap_cancel:") and not data.startswith("set_lang:") and not data.startswith("fjoin:"):
                 if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
                     await cq.answer(_clean_alert_text(t("captcha_desc", lang=lang)), show_alert=True)
                     return
