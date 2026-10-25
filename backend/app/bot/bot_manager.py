@@ -455,10 +455,10 @@ class BotManager:
         if is_banned:
             dur_str = format_duration(remaining_sec, lang=lang)
             text = t("captcha_banned", lang=lang, duration=dur_str)
-            if isinstance(message_or_cq, Message):
-                await message_or_cq.reply_text(text)
-            elif isinstance(message_or_cq, CallbackQuery):
-                await message_or_cq.answer(_clean_alert_text(text), show_alert=True)
+            try:
+                await self.app.send_message(chat_id=user_id, text=text)
+            except Exception:
+                pass
             return
 
         incr_bot_event("captcha_challenges")
@@ -493,15 +493,14 @@ class BotManager:
                 await message_or_cq.message.delete()
             except Exception:
                 pass
+
+        try:
             if photo:
-                await message_or_cq.message.reply_photo(photo=photo, caption=caption, reply_markup=kb)
+                await self.app.send_photo(chat_id=user_id, photo=photo, caption=caption, reply_markup=kb)
             else:
-                await message_or_cq.message.reply_text(caption, reply_markup=kb)
-        else:
-            if photo:
-                await message_or_cq.reply_photo(photo=photo, caption=caption, reply_markup=kb)
-            else:
-                await message_or_cq.reply_text(caption, reply_markup=kb)
+                await self.app.send_message(chat_id=user_id, text=caption, reply_markup=kb)
+        except Exception as e:
+            logger.error(f"Error sending onboarding captcha to user {user_id}: {e}")
 
     async def _check_and_award_referral(self, user_id: int) -> None:
         """Award inviter once new user has completed captcha and forced-join."""
