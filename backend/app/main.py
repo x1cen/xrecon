@@ -59,7 +59,8 @@ async def lifespan(app: FastAPI):
         logger.info(f"============================================================")
         logger.info(f"  XRECON PLATFORM READY")
         logger.info(f"  Dashboard Base Path: {base_path}")
-        logger.info(f"  Access Dashboard at: http://localhost:8000{base_path}")
+        display_host = "localhost" if settings.BACKEND_HOST in ("0.0.0.0", "") else settings.BACKEND_HOST
+        logger.info(f"  Access Dashboard at: http://{display_host}:{settings.BACKEND_PORT}{base_path}")
         logger.info(f"============================================================")
 
     # 3. Auto-recovery: Resume any interrupted or pending dataset ingestions

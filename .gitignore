@@ -54,6 +54,7 @@ backups/
 backend/backups/
 
 # ---------- Caches & Temp ----------
+xrecon-main/
 .tmp/
 .bun-cache/
 .cache/

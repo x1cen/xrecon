@@ -17,7 +17,7 @@ _INSECURE_SECRET_DEFAULTS = {
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore"
     )
@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "XRecon"
     VERSION: str = "0.1.0"
     API_V1_STR: str = "/api/v1"
+
+    # Service Hosts & Ports
+    BACKEND_HOST: str = "0.0.0.0"
+    BACKEND_PORT: int = 8000
+    SERVER_HOST: Optional[str] = None
+    FRONTEND_HOST: Optional[str] = None
+    FRONTEND_PORT: int = 5173
 
     # Security & Auth
     # Leave SECRET_KEY empty to auto-generate a persistent random secret on
@@ -87,6 +94,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
+        "https://dash.beshkan.space",
+        "http://dash.beshkan.space",
     ]
 
     # Login throttling (per IP): max failed attempts inside the window before lockout

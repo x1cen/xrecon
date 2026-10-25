@@ -74,9 +74,12 @@ services:
       SECRET_KEY: ${SECRET_KEY:-xrecon_super_secret_jwt_key_change_in_production_9f82d1c}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
       DASHBOARD_BASE_PATH: ${DASHBOARD_BASE_PATH:-}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
       INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-admin123456}
+      BACKEND_HOST: ${BACKEND_HOST:-0.0.0.0}
+      BACKEND_PORT: ${BACKEND_PORT:-8000}
+      SERVER_HOST: ${SERVER_HOST:-}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-xrecon}
       CLICKHOUSE_HOST: clickhouse
       CLICKHOUSE_PORT: 8123
@@ -90,7 +93,7 @@ services:
     volumes:
       - ${PARQUETS_LOCAL_DIR:-./parquets}:/data/parquets:ro
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${BACKEND_HOST:-${SERVER_HOST:-0.0.0.0}}:${BACKEND_PORT:-8000}:8000"
 
   frontend:
     build:
@@ -103,5 +106,8 @@ services:
     environment:
       VITE_API_URL: http://backend:8000
       DOCKER_ENV: "true"
+      FRONTEND_HOST: ${FRONTEND_HOST:-${SERVER_HOST:-0.0.0.0}}
+      FRONTEND_PORT: ${FRONTEND_PORT:-5173}
+      SERVER_HOST: ${SERVER_HOST:-}
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "${FRONTEND_HOST:-${SERVER_HOST:-0.0.0.0}}:${FRONTEND_PORT:-5173}:5173"
