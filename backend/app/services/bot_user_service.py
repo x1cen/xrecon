@@ -76,6 +76,18 @@ async def get_or_create_bot_user(
         return new_user, True
 
 
+async def has_pending_referral(user_id: int) -> bool:
+    """Check if the user has a pending referral awaiting captcha / forced-join verification."""
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(BotReferral.id).where(
+                BotReferral.invited_user_id == user_id,
+                BotReferral.status == "pending",
+            )
+        )
+        return res.scalar_one_or_none() is not None
+
+
 async def complete_referral_reward(user_id: int) -> Optional[Tuple[int, int, int]]:
     """
     Called when a new user successfully solves the captcha and verifies forced join.

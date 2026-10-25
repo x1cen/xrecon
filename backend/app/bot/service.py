@@ -170,17 +170,19 @@ class BotStateService:
     @staticmethod
     def create_captcha_session(
         user_id: int,
-        dataset_id: str,
-        field: str,
-        query: str,
         targets: List[str],
         all_12: List[str],
+        dataset_id: Optional[str] = None,
+        field: Optional[str] = None,
+        query: Optional[str] = None,
+        action: str = "search",
     ) -> str:
         """Store new captcha session in Redis with 5-minute TTL."""
         token = secrets.token_hex(6)
         session_data = {
             "token": token,
             "user_id": user_id,
+            "action": action,
             "dataset_id": dataset_id,
             "field": field,
             "query": query,

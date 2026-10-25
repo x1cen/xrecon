@@ -13,7 +13,7 @@ import logging
 import os
 import re
 import time
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Union
 
 try:
     import kurigram as pyrogram
@@ -37,6 +37,7 @@ from app.services.clickhouse_service import search_clickhouse_async
 from app.services.bot_user_service import (
     get_or_create_bot_user,
     complete_referral_reward,
+    has_pending_referral,
     get_user_coins,
     deduct_search_cost,
     calculate_query_cost,
@@ -439,12 +440,70 @@ class BotManager:
 
         return True
 
-    async def _check_and_award_referral(self, user_id: int) -> None:
-        """Award inviter once new user has completed captcha and forced-join."""
-        pending = _store_get(f"bot:pending_ref:{user_id}")
-        if not pending:
+    async def _send_onboarding_captcha(
+        self,
+        message_or_cq: Union[Message, CallbackQuery],
+        user_id: int,
+        lang: str,
+    ) -> None:
+        """
+        Send anti-bot visual emoji captcha for new users entering via referral.
+        Upon solving, user will proceed to forced-join check and referral reward will be awarded.
+        """
+        is_banned, remaining_sec = BotStateService.is_user_banned(user_id)
+        if is_banned:
+            dur_str = format_duration(remaining_sec, lang=lang)
+            text = t("captcha_banned", lang=lang, duration=dur_str)
+            if isinstance(message_or_cq, Message):
+                await message_or_cq.reply_text(text)
+            elif isinstance(message_or_cq, CallbackQuery):
+                await message_or_cq.answer(_clean_alert_text(text), show_alert=True)
             return
 
+        incr_bot_event("captcha_challenges")
+        targets, all_12 = generate_captcha_data()
+        session_token = BotStateService.create_captcha_session(
+            user_id=user_id,
+            targets=targets,
+            all_12=all_12,
+            action="onboarding",
+        )
+
+        try:
+            img_bytes = render_captcha_image(targets)
+            photo = io.BytesIO(img_bytes)
+            photo.name = "captcha.png"
+        except Exception as e:
+            logger.error(f"Captcha rendering error: {e}")
+            photo = None
+
+        caption = (
+            f"**{t('captcha_title', lang=lang)}**\n"
+            f"{t('captcha_desc', lang=lang)}\n\n"
+            f"{t('captcha_progress', lang=lang, count=0)}"
+        )
+
+        session = BotStateService.get_captcha_session(session_token)
+        nonce = session.get("nonce", "") if session else ""
+        kb = build_captcha_keyboard(session_token, all_12, [], nonce, lang=lang)
+
+        if isinstance(message_or_cq, CallbackQuery):
+            try:
+                await message_or_cq.message.delete()
+            except Exception:
+                pass
+            if photo:
+                await message_or_cq.message.reply_photo(photo=photo, caption=caption, reply_markup=kb)
+            else:
+                await message_or_cq.message.reply_text(caption, reply_markup=kb)
+        else:
+            if photo:
+                await message_or_cq.reply_photo(photo=photo, caption=caption, reply_markup=kb)
+            else:
+                await message_or_cq.reply_text(caption, reply_markup=kb)
+
+    async def _check_and_award_referral(self, user_id: int) -> None:
+        """Award inviter once new user has completed captcha and forced-join."""
         rewarded = await complete_referral_reward(user_id)
         _store_del(f"bot:pending_ref:{user_id}")
 
@@ -459,6 +518,7 @@ class BotManager:
                     coins=new_balance,
                 )
                 await self.app.send_message(chat_id=inviter_id, text=msg)
+                logger.info(f"Referral reward awarded: {reward_coins} coins to inviter {inviter_id} (invited: {user_id})")
             except Exception as e:
                 logger.warning(f"Could not notify inviter {inviter_id}: {e}")
 
@@ -565,7 +625,7 @@ class BotManager:
 
             # If brand new user was invited by someone, note it for reward upon captcha solve
             if is_brand_new and inviter_id:
-                _store_set(f"bot:pending_ref:{user_id}", str(inviter_id), ex=86400)
+                _store_set(f"bot:pending_ref:{user_id}", str(inviter_id), ex=7 * 86400)
 
             # Check if user has explicitly chosen language
             is_lang_set = _store_get(f"bot:lang_set:{user_id}")
@@ -577,6 +637,11 @@ class BotManager:
                 return
 
             lang = BotStateService.get_user_lang(user_id)
+
+            # If user has a pending referral, require onboarding captcha first!
+            if await has_pending_referral(user_id):
+                await self._send_onboarding_captcha(message, user_id, lang)
+                return
 
             # Check forced-join
             passed_fjoin = await self._check_forced_join(user_id, message)
@@ -639,6 +704,11 @@ class BotManager:
             # Check if user is banned by admin
             if await self._is_user_admin_banned(user_id):
                 await message.reply_text(t("user_banned", lang=lang))
+                return
+
+            # If user has a pending referral, require onboarding captcha first!
+            if await has_pending_referral(user_id):
+                await self._send_onboarding_captcha(message, user_id, lang)
                 return
 
             # Check if user was prompted to send a gift code
@@ -713,11 +783,12 @@ class BotManager:
             targets, all_12 = generate_captcha_data()
             session_token = BotStateService.create_captcha_session(
                 user_id=user_id,
+                targets=targets,
+                all_12=all_12,
                 dataset_id=dataset_id,
                 field=field,
                 query=query,
-                targets=targets,
-                all_12=all_12,
+                action="search",
             )
 
             # 6. Render captcha image
@@ -760,6 +831,12 @@ class BotManager:
                 await cq.answer(_clean_alert_text(t("user_banned", lang=lang)), show_alert=True)
                 return
 
+            # If user has a pending referral, block other navigation until captcha & fjoin are complete
+            if not data.startswith("cpt:") and not data.startswith("set_lang:") and not data.startswith("fjoin:"):
+                if await has_pending_referral(user_id):
+                    await cq.answer(_clean_alert_text(t("captcha_desc", lang=lang)), show_alert=True)
+                    return
+
             # Gift code entry prompt
             if data == "nav:gift_code":
                 await cq.answer()
@@ -783,6 +860,11 @@ class BotManager:
                 BotStateService.set_user_lang(user_id, chosen_lang)
                 _store_set(f"bot:lang_set:{user_id}", "1", ex=30 * 86400)
                 await cq.answer()
+
+                # If user has a pending referral, require onboarding captcha first!
+                if await has_pending_referral(user_id):
+                    await self._send_onboarding_captcha(cq, user_id, chosen_lang)
+                    return
 
                 # Check forced-join after language chosen
                 passed_fjoin = await self._check_forced_join(user_id, cq)
@@ -1370,10 +1452,13 @@ class BotManager:
             else:
                 wrong_msg = t("captcha_wrong", lang=lang, fails=fail_count)
                 await cq.answer(_clean_alert_text(wrong_msg), show_alert=True)
+                action = session.get("action", "search" if session.get("dataset_id") else "onboarding")
                 try:
                     await cq.message.delete()
                 except Exception:
                     pass
+                if action == "onboarding":
+                    await self._send_onboarding_captcha(cq, user_id, lang)
             return
 
         # 2. ALREADY SELECTED EMOJI
@@ -1396,6 +1481,18 @@ class BotManager:
                 await cq.message.delete()
             except Exception:
                 pass
+
+            action = session.get("action", "search" if session.get("dataset_id") else "onboarding")
+            if action == "onboarding":
+                # Check forced-join next
+                passed_fjoin = await self._check_forced_join(user_id, cq)
+                if not passed_fjoin:
+                    return
+
+                # If forced join also passed, award referral and send main menu!
+                await self._check_and_award_referral(user_id)
+                await self._send_main_menu(cq.message, user_id, lang)
+                return
 
             wait_msg = await cq.message.reply_text(t("searching", lang=lang))
             await self._execute_search_and_reply(
