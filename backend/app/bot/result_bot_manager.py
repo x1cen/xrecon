@@ -57,7 +57,7 @@ def _styled_btn(text: str, callback_data: str, style=None) -> InlineKeyboardButt
     return InlineKeyboardButton(text=text, callback_data=callback_data)
 
 
-PAGE_SIZE = 5
+PAGE_SIZE = 1
 
 
 def _escape_html(v) -> str:
@@ -78,20 +78,18 @@ def _build_result_message(payload: Dict[str, Any]) -> str:
 
     header = (
         f"<b>نتایج: {_escape_html(ds_title)}</b> | <code>{_escape_html(query)}</code>\n"
-        f"یافت شده: <b>{total_count:,}</b> رکورد ({took_ms:.1f} ms) | صفحه {page} از {total_pages}\n"
+        f"یافت شده: <b>{total_count:,}</b> رکورد ({took_ms:.1f} ms) | رکورد <b>{page}</b> از <b>{total_pages}</b>\n"
         f"هزینه کسر شده: <b>{cost}</b> سکه | موجودی: <b>{coins}</b> سکه\n"
         "──────────────────"
     )
     lines = [header, ""]
-    for i, rec in enumerate(records):
-        item_num = (page - 1) * PAGE_SIZE + i + 1
-        lines.append(f"<b>[{item_num}]</b>")
+    for rec in records:
         for k, v in rec.items():
             if v is None or v == "":
                 continue
             val = _escape_html(v)
-            if len(val) > 100:
-                val = val[:97] + "..."
+            if len(val) > 150:
+                val = val[:147] + "..."
             label = aliases.get(k) or k
             lines.append(f"• <b>{_escape_html(label)}</b>: <code>{val}</code>")
         lines.append("")
@@ -102,6 +100,8 @@ def _build_pagination_keyboard(token: str, page: int, total_pages: int) -> Inlin
     row = []
     if page > 1:
         row.append(_styled_btn("< قبلی", f"result_page:{token}:{page - 1}", BTN_PRIMARY))
+    if total_pages > 1:
+        row.append(_styled_btn(f"{page} / {total_pages}", "noop"))
     if page < total_pages:
         row.append(_styled_btn("بعدی >", f"result_page:{token}:{page + 1}", BTN_PRIMARY))
     rows = [row] if row else []
@@ -316,7 +316,8 @@ class ResultBotManager:
         # Deduct cost for page view if cost > 0
         user_id = payload.get("user_id")
         cost = payload.get("cost", 0)
-        if user_id and cost > 0 and page != payload.get("page", 1):
+        viewed_pages = payload.setdefault("viewed_pages", [payload.get("page", 1)])
+        if user_id and cost > 0 and page not in viewed_pages:
             from app.services.bot_user_service import get_user_coins, deduct_search_cost
             coins = await get_user_coins(user_id)
             if coins < cost:
@@ -326,6 +327,7 @@ class ResultBotManager:
             if not ok_deduct:
                 await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
                 return
+            viewed_pages.append(page)
             from app.services.redis_service import incr_bot_event
             incr_bot_event("searches_served")
             incr_bot_event("coins_spent", amount=cost)

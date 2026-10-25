@@ -1767,7 +1767,7 @@ class BotManager:
         # Visible fields: admin-configured display fields (cost is based on THESE)
         display_cols = await self._get_display_cols(dataset_id, ds_info, settings)
         field_aliases = self._get_field_aliases(dataset_id, display_cols, settings)
-        page_size = 5
+        page_size = 1
         search_field = None if not field or field == "__all__" else field
 
         cost = await self._dataset_search_cost(dataset_id, ds_info, settings)
@@ -1977,17 +1977,15 @@ class BotManager:
 
         lines = [header, ""]
 
-        for i, rec in enumerate(records):
-            item_num = (page - 1) * 5 + i + 1
-            lines.append(f"[{item_num}]")
+        for rec in records:
             for k, v in rec.items():
                 if v is None or v == "":
                     continue
                 val_str = str(v).replace("`", "").replace("*", "")
-                if len(val_str) > 80:
-                    val_str = val_str[:77] + "..."
+                if len(val_str) > 120:
+                    val_str = val_str[:117] + "..."
                 label = (aliases or {}).get(k) or k
-                lines.append(f"  • {label}: `{val_str}`")
+                lines.append(f"• **{label}**: `{val_str}`")
             lines.append("")
 
         return "\n".join(lines).strip()
