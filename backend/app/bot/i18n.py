@@ -32,7 +32,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "captcha_progress": "انتخاب شده: **{count} از ۶**",
         "captcha_wrong": "مورد انتخابی نادرست بود! (تلاش {fails} از ۳)",
         "captcha_banned": "به دلیل ۳ خطا، دسترسی شما به مدت **{duration}** محدود شد.",
-        "searching": "در حال جستجو در ClickHouse...",
+        "searching": "در حال جستجو...",
         "results_header": (
             "نتایج: **{dataset}** | کوئری: `{query}`\n"
             "یافت شده: **{total}** رکورد ({took} ms) | صفحه {page} از {total_pages}\n"
@@ -215,7 +215,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "captcha_progress": "Selected: **{count} of 6**",
         "captcha_wrong": "Incorrect item! (Attempt {fails} of 3)",
         "captcha_banned": "Access restricted for **{duration}** due to 3 failed attempts.",
-        "searching": "Searching in ClickHouse...",
+        "searching": "Searching...",
         "results_header": (
             "Results: **{dataset}** | Query: `{query}`\n"
             "Found: **{total}** records ({took} ms) | Page {page} of {total_pages}\n"
