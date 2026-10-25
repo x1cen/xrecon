@@ -502,6 +502,63 @@ class BotManager:
         except Exception as e:
             logger.error(f"Error sending onboarding captcha to user {user_id}: {e}")
 
+    async def _send_search_captcha(
+        self,
+        user_id: int,
+        dataset_id: Optional[str],
+        field: Optional[str],
+        query: Optional[str],
+        lang: str,
+    ) -> None:
+        """Re-send a fresh anti-bot visual emoji captcha for a search query after a failed attempt."""
+        is_banned, remaining_sec = BotStateService.is_user_banned(user_id)
+        if is_banned:
+            dur_str = format_duration(remaining_sec, lang=lang)
+            text = t("captcha_banned", lang=lang, duration=dur_str)
+            try:
+                await self.app.send_message(chat_id=user_id, text=text)
+            except Exception:
+                pass
+            return
+
+        incr_bot_event("captcha_challenges")
+        targets, all_12 = generate_captcha_data()
+        session_token = BotStateService.create_captcha_session(
+            user_id=user_id,
+            targets=targets,
+            all_12=all_12,
+            dataset_id=dataset_id,
+            field=field,
+            query=query,
+            action="search",
+        )
+
+        try:
+            img_bytes = render_captcha_image(targets)
+            photo = io.BytesIO(img_bytes)
+            photo.name = "captcha.png"
+        except Exception as e:
+            logger.error(f"Captcha rendering error: {e}")
+            photo = None
+
+        caption = (
+            f"**{t('captcha_title', lang=lang)}**\n"
+            f"{t('captcha_desc', lang=lang)}\n\n"
+            f"{t('captcha_progress', lang=lang, count=0)}"
+        )
+
+        session = BotStateService.get_captcha_session(session_token)
+        nonce = session.get("nonce", "") if session else ""
+        kb = build_captcha_keyboard(session_token, all_12, [], nonce, lang=lang)
+
+        try:
+            if photo:
+                await self.app.send_photo(chat_id=user_id, photo=photo, caption=caption, reply_markup=kb)
+            else:
+                await self.app.send_message(chat_id=user_id, text=caption, reply_markup=kb)
+        except Exception as e:
+            logger.error(f"Error sending search captcha to user {user_id}: {e}")
+
     async def _check_and_award_referral(self, user_id: int) -> None:
         """Award inviter once new user has completed captcha and forced-join."""
         rewarded = await complete_referral_reward(user_id)
@@ -1425,11 +1482,13 @@ class BotManager:
 
         session = BotStateService.get_captcha_session(session_token)
         if not session:
-            await cq.answer("Captcha expired. Please send your query again.", show_alert=True)
+            await cq.answer("Captcha expired.", show_alert=True)
             try:
                 await cq.message.delete()
             except Exception:
                 pass
+            if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
+                await self._send_onboarding_captcha(cq, user_id, lang)
             return
 
         # The captcha session belongs to the user it was issued to — reject
@@ -1480,6 +1539,14 @@ class BotManager:
                     pass
                 if action == "onboarding":
                     await self._send_onboarding_captcha(cq, user_id, lang)
+                else:
+                    await self._send_search_captcha(
+                        user_id=user_id,
+                        dataset_id=session.get("dataset_id"),
+                        field=session.get("field"),
+                        query=session.get("query"),
+                        lang=lang,
+                    )
             return
 
         # 2. ALREADY SELECTED EMOJI
@@ -1532,7 +1599,7 @@ class BotManager:
                 await self._send_main_menu(cq.message, user_id, lang)
                 return
 
-            wait_msg = await cq.message.reply_text(t("searching", lang=lang))
+            wait_msg = await self.app.send_message(chat_id=user_id, text=t("searching", lang=lang))
             await self._execute_search_and_reply(
                 message=wait_msg,
                 user_id=user_id,
