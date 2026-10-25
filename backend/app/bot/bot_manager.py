@@ -35,6 +35,7 @@ from app.db.session import AsyncSessionLocal
 from app.db.models import BotSettings, Dataset, BotUser
 from app.services.clickhouse_service import search_clickhouse_async
 from app.services.bot_user_service import (
+    get_bot_user,
     get_or_create_bot_user,
     complete_referral_reward,
     has_pending_referral,
@@ -620,12 +621,33 @@ class BotManager:
             first_name = message.from_user.first_name if message.from_user else ""
             username = message.from_user.username if message.from_user else None
 
-            # Register or fetch user
-            user, is_brand_new = await get_or_create_bot_user(user_id, first_name, username, inviter_id)
+            # Check if user already exists in DB
+            existing_user = await get_bot_user(user_id)
 
-            # If brand new user was invited by someone, note it for reward upon captcha solve
-            if is_brand_new and inviter_id:
-                _store_set(f"bot:pending_ref:{user_id}", str(inviter_id), ex=7 * 86400)
+            if not existing_user and inviter_id:
+                # Brand new user with referral: DO NOT write to DB yet!
+                # Store in Redis pending captcha solve
+                onboarding_data = {
+                    "user_id": user_id,
+                    "first_name": first_name,
+                    "username": username,
+                    "inviter_id": inviter_id,
+                }
+                _store_set(f"bot:pending_onboarding:{user_id}", json.dumps(onboarding_data), ex=86400)
+
+                is_lang_set = _store_get(f"bot:lang_set:{user_id}")
+                if not is_lang_set:
+                    kb = build_language_keyboard()
+                    text = t("choose_lang", lang="fa")
+                    await message.reply_text(text, reply_markup=kb)
+                    return
+
+                lang = BotStateService.get_user_lang(user_id)
+                await self._send_onboarding_captcha(message, user_id, lang)
+                return
+
+            # Register or update existing user in DB
+            user, is_brand_new = await get_or_create_bot_user(user_id, first_name, username, inviter_id)
 
             # Check if user has explicitly chosen language
             is_lang_set = _store_get(f"bot:lang_set:{user_id}")
@@ -638,8 +660,8 @@ class BotManager:
 
             lang = BotStateService.get_user_lang(user_id)
 
-            # If user has a pending referral, require onboarding captcha first!
-            if await has_pending_referral(user_id):
+            # Check if user has pending onboarding or pending referral
+            if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
                 await self._send_onboarding_captcha(message, user_id, lang)
                 return
 
@@ -706,8 +728,8 @@ class BotManager:
                 await message.reply_text(t("user_banned", lang=lang))
                 return
 
-            # If user has a pending referral, require onboarding captcha first!
-            if await has_pending_referral(user_id):
+            # If user has a pending referral or onboarding, require onboarding captcha first!
+            if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
                 await self._send_onboarding_captcha(message, user_id, lang)
                 return
 
@@ -831,9 +853,9 @@ class BotManager:
                 await cq.answer(_clean_alert_text(t("user_banned", lang=lang)), show_alert=True)
                 return
 
-            # If user has a pending referral, block other navigation until captcha & fjoin are complete
+            # If user has a pending referral or onboarding, block other navigation until captcha & fjoin are complete
             if not data.startswith("cpt:") and not data.startswith("set_lang:") and not data.startswith("fjoin:"):
-                if await has_pending_referral(user_id):
+                if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
                     await cq.answer(_clean_alert_text(t("captcha_desc", lang=lang)), show_alert=True)
                     return
 
@@ -861,8 +883,8 @@ class BotManager:
                 _store_set(f"bot:lang_set:{user_id}", "1", ex=30 * 86400)
                 await cq.answer()
 
-                # If user has a pending referral, require onboarding captcha first!
-                if await has_pending_referral(user_id):
+                # If user has pending onboarding or pending referral, require onboarding captcha first!
+                if _store_get(f"bot:pending_onboarding:{user_id}") or await has_pending_referral(user_id):
                     await self._send_onboarding_captcha(cq, user_id, chosen_lang)
                     return
 
@@ -1484,6 +1506,23 @@ class BotManager:
 
             action = session.get("action", "search" if session.get("dataset_id") else "onboarding")
             if action == "onboarding":
+                # Save user and referral to PostgreSQL main database ONLY AFTER solving captcha!
+                pending_raw = _store_get(f"bot:pending_onboarding:{user_id}")
+                if pending_raw:
+                    try:
+                        p_data = json.loads(pending_raw)
+                        await get_or_create_bot_user(
+                            user_id=user_id,
+                            first_name=p_data.get("first_name", ""),
+                            username=p_data.get("username"),
+                            inviter_id=p_data.get("inviter_id"),
+                        )
+                    except Exception as e:
+                        logger.error(f"Error creating bot user from pending onboarding: {e}")
+                    _store_del(f"bot:pending_onboarding:{user_id}")
+                else:
+                    await get_or_create_bot_user(user_id)
+
                 # Check forced-join next
                 passed_fjoin = await self._check_forced_join(user_id, cq)
                 if not passed_fjoin:

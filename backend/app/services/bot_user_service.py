@@ -11,6 +11,13 @@ from app.db.models import BotUser, BotReferral, BotSettings
 logger = logging.getLogger("xrecon.bot_user")
 
 
+async def get_bot_user(user_id: int) -> Optional[BotUser]:
+    """Retrieve existing bot user if already registered in Postgres."""
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(select(BotUser).where(BotUser.user_id == user_id))
+        return res.scalar_one_or_none()
+
+
 async def get_or_create_bot_user(
     user_id: int,
     first_name: str = "",

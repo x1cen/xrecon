@@ -1033,7 +1033,17 @@
 
                 <!-- User ID -->
                 <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
-                  {{ u.user_id }}
+                  <button
+                    type="button"
+                    @click="copyText(u.user_id)"
+                    class="group inline-flex items-center gap-1.5 px-2 py-1 -mx-2 rounded-lg hover:bg-slate-800 text-indigo-400 hover:text-indigo-300 transition-colors font-mono cursor-pointer"
+                    title="Click to copy User ID"
+                  >
+                    <span>{{ u.user_id }}</span>
+                    <svg class="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2m-6-12h8a2 2 0 012 2v8m-10-6h6a2 2 0 012 2v6a2 2 0 01-2 2h-6a2 2 0 01-2-2v-6a2 2 0 012-2z" />
+                    </svg>
+                  </button>
                 </td>
 
                 <!-- Name & Username -->
@@ -1773,7 +1783,19 @@
             </thead>
             <tbody class="divide-y divide-slate-800/60">
               <tr v-for="log in botStore.forcedJoinLogs" :key="log.id" class="hover:bg-slate-800/30">
-                <td class="py-2.5 px-3 font-mono text-slate-300">{{ log.user_id }}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">
+                  <button
+                    type="button"
+                    @click="copyText(log.user_id)"
+                    class="group inline-flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded hover:bg-slate-800 text-indigo-400 hover:text-indigo-300 transition-colors font-mono cursor-pointer"
+                    title="Click to copy User ID"
+                  >
+                    <span>{{ log.user_id }}</span>
+                    <svg class="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2m-6-12h8a2 2 0 012 2v8m-10-6h6a2 2 0 012 2v6a2 2 0 01-2 2h-6a2 2 0 01-2-2v-6a2 2 0 012-2z" />
+                    </svg>
+                  </button>
+                </td>
                 <td class="py-2.5 px-3">
                   <div class="font-medium text-white">{{ log.first_name || '—' }}</div>
                   <div class="text-[11px] text-slate-500 font-mono">{{ log.username ? '@' + log.username : '' }}</div>
