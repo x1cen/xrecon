@@ -28,10 +28,10 @@ MESSAGES: Dict[str, Dict[str, str]] = {
             "موجودی کیف پول شما: **{coins}** سکه"
         ),
         "captcha_title": "احراز هویت ضد ربات",
-        "captcha_desc": "۶ مورد نمایش داده شده در تصویر را انتخاب کنید:",
-        "captcha_progress": "انتخاب شده: **{count} از ۶**",
-        "captcha_wrong": "مورد انتخابی نادرست بود! (تلاش {fails} از ۳)",
-        "captcha_banned": "به دلیل ۳ خطا، دسترسی شما به مدت **{duration}** محدود شد.",
+        "captcha_desc": "6 مورد نمایش داده شده در تصویر را انتخاب کنید:",
+        "captcha_progress": "انتخاب شده: **{count} از 6**",
+        "captcha_wrong": "مورد انتخابی نادرست بود! (تلاش {fails} از 3)",
+        "captcha_banned": "به دلیل 3 خطا، دسترسی شما به مدت **{duration}** محدود شد.",
         "searching": "در حال جستجو...",
         "results_header": (
             "نتایج: **{dataset}** | کوئری: `{query}`\n"
@@ -112,7 +112,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
             "هزینه کسر شده: **{cost}** سکه | موجودی: **{coins}** سکه\n\n"
             "جهت مشاهده رکوردهای یافت‌شده به صورت امن و محافظت‌شده، روی دکمه زیر کلیک کنید:"
         ),
-        "query_too_short": "طول عبارت جستجو باید حداقل ۲ کاراکتر باشد.",
+        "query_too_short": "طول عبارت جستجو باید حداقل 2 کاراکتر باشد.",
         "search_disabled": "این دیتاست در ربات غیرفعال است.",
         # ===== Payments / Coin Purchase =====
         "btn_buy_coins": "خرید سکه",
