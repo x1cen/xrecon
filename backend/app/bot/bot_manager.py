@@ -624,8 +624,8 @@ class BotManager:
             # Check if user already exists in DB
             existing_user = await get_bot_user(user_id)
 
-            if not existing_user and inviter_id:
-                # Brand new user with referral: DO NOT write to DB yet!
+            if not existing_user:
+                # Brand new user: DO NOT write to DB yet!
                 # Store in Redis pending captcha solve
                 onboarding_data = {
                     "user_id": user_id,
