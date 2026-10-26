@@ -37,12 +37,15 @@ def generate_result_token(
     aliases: Optional[dict] = None,
     has_more: bool = False,
     viewed_pages: Optional[list] = None,
+    ttl_sec: Optional[int] = None,
+    max_batch: int = 15,
 ) -> str:
     """
     Encode all result data into a Redis-backed token.
     Returns a compact 16-char hex token (safe for Telegram deep-link 64-char parameter limit).
     """
     token = secrets.token_hex(8)  # 16 alphanumeric characters
+    ttl = int(ttl_sec) if ttl_sec and ttl_sec > 0 else _TOKEN_TTL
 
     payload = {
         "aliases": aliases or {},
@@ -62,16 +65,19 @@ def generate_result_token(
         "coins": coins,
         "lang": lang,
         "display_cols": display_cols or [],
+        "cache_ttl_sec": ttl,
+        "max_batch": max_batch,
         "created_at": int(time.time()),
     }
-    _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=_TOKEN_TTL)
+    _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=ttl)
     return token
 
 
 def update_result_token_payload(token: str, payload: Dict[str, Any]) -> bool:
-    """Save updated payload (e.g. appended cached records) in Redis and refresh 10m TTL."""
+    """Save updated payload (e.g. appended cached records) in Redis and refresh configured TTL."""
     try:
-        _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=_TOKEN_TTL)
+        ttl = int(payload.get("cache_ttl_sec") or _TOKEN_TTL)
+        _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=ttl)
         return True
     except Exception as e:
         logger.error(f"Failed to update result token {token}: {e}")

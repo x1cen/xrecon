@@ -32,9 +32,10 @@ from sqlalchemy import select
 
 from app.db.session import AsyncSessionLocal
 from app.db.models import BotSettings
-from app.services.result_token_service import resolve_result_token, generate_result_token, update_result_token_payload
+from app.services.result_token_service import resolve_result_token, generate_result_token, update_result_token_payload, delete_result_token
 from app.services.clickhouse_service import search_clickhouse_async
-from app.bot.service import BotStateService, _store_get, _store_set
+from app.bot.service import BotStateService, _store_get, _store_set, _clean_alert_text
+from app.bot.i18n import t
 
 logger = logging.getLogger("xrecon.result_bot")
 
@@ -65,22 +66,29 @@ def _escape_html(v) -> str:
 
 
 def _build_result_message(payload: Dict[str, Any]) -> str:
-    page = payload["page"]
-    total_pages = payload["total_pages"]
-    total_count = payload["total_count"]
-    ds_title = payload["ds_title"]
-    query = payload["query"]
+    page = payload.get("page", 1)
+    total_pages = payload.get("total_pages", 1)
+    total_count = payload.get("total_count", 1)
+    ds_title = payload.get("ds_title", "")
+    query = payload.get("query", "")
     took_ms = payload.get("took_ms", 0)
     cost = payload.get("cost", 0)
     coins = payload.get("coins", 0)
     records = payload.get("records", [])
     aliases = payload.get("aliases") or {}
+    lang = payload.get("lang") or "en"
 
-    header = (
-        f"<b>نتایج: {_escape_html(ds_title)}</b> | <code>{_escape_html(query)}</code>\n"
-        f"یافت شده: <b>{total_count:,}</b> رکورد ({took_ms:.1f} ms) | رکورد <b>{page}</b> از <b>{total_pages}</b>\n"
-        f"هزینه کسر شده: <b>{cost}</b> سکه | موجودی: <b>{coins}</b> سکه\n"
-        "──────────────────"
+    header = t(
+        "results_header_html",
+        lang=lang,
+        dataset=_escape_html(ds_title),
+        query=_escape_html(query),
+        total=f"{total_count:,}",
+        took=f"{took_ms:.1f}",
+        page=page,
+        total_pages=total_pages,
+        cost=cost,
+        coins=coins,
     )
     lines = [header, ""]
     for rec in records:
@@ -96,16 +104,16 @@ def _build_result_message(payload: Dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
-def _build_pagination_keyboard(token: str, page: int, total_pages: int) -> InlineKeyboardMarkup:
+def _build_pagination_keyboard(token: str, page: int, total_pages: int, lang: str = "en") -> InlineKeyboardMarkup:
     row = []
     if page > 1:
-        row.append(_styled_btn("< قبلی", f"result_page:{token}:{page - 1}", BTN_PRIMARY))
+        row.append(_styled_btn(t("prev_page", lang=lang), f"result_page:{token}:{page - 1}", BTN_PRIMARY))
     if total_pages > 1:
         row.append(_styled_btn(f"{page} / {total_pages}", "noop"))
     if page < total_pages:
-        row.append(_styled_btn("بعدی >", f"result_page:{token}:{page + 1}", BTN_PRIMARY))
+        row.append(_styled_btn(t("next_page", lang=lang), f"result_page:{token}:{page + 1}", BTN_PRIMARY))
     rows = [row] if row else []
-    rows.append([_styled_btn("بستن", f"result_close:{token}", BTN_DANGER)])
+    rows.append([_styled_btn(t("btn_close", lang=lang), f"result_close:{token}", BTN_DANGER)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -240,11 +248,15 @@ class ResultBotManager:
                 logger.info(f"ResultBot delivering result for token: {token[:20]}... to user {user_id}")
                 await self._deliver_result(message, token, page=None)
             else:
-                await message.reply_text(
+                user_lang = BotStateService.get_user_lang(user_id) or "en"
+                text = (
                     "این ربات صرفاً جهت نمایش نتایج جستجو استفاده می‌شود.\n"
-                    "از ربات اصلی جستجو کنید و نتایج اینجا ارسال می‌شوند.",
-                    protect_content=True,
+                    "از ربات اصلی جستجو کنید و نتایج اینجا ارسال می‌شوند."
+                    if user_lang == "fa"
+                    else "This bot is exclusively used to display search results.\n"
+                    "Search in the main bot and your results will be delivered here."
                 )
+                await message.reply_text(text, protect_content=True)
 
         @app.on_callback_query(filters.regex(r"^result_page:(.+):(\d+)$"))
         async def handle_page(client: Client, cq: CallbackQuery):
@@ -257,7 +269,9 @@ class ResultBotManager:
 
         @app.on_callback_query(filters.regex(r"^result_close:"))
         async def handle_close(client: Client, cq: CallbackQuery):
-            await cq.answer("بسته شد.")
+            user_id = cq.from_user.id if cq.from_user else 0
+            user_lang = BotStateService.get_user_lang(user_id) or "en"
+            await cq.answer(t("btn_close", lang=user_lang))
             try:
                 await cq.message.delete()
             except Exception:
@@ -265,48 +279,54 @@ class ResultBotManager:
 
     async def _deliver_result(self, message: Message, token: str, page: Optional[int] = None):
         payload = resolve_result_token(token)
+        sender_id = message.from_user.id if message.from_user else 0
+        user_lang = (payload.get("lang") if payload else None) or BotStateService.get_user_lang(sender_id) or "en"
+
         if not payload:
             await message.reply_text(
-                "این لینک منقضی شده یا معتبر نیست. لطفاً دوباره جستجو کنید.",
+                t("result_token_expired", lang=user_lang),
                 protect_content=True,
             )
             return
 
         # The payload (full search results) belongs to the user who ran the
         # query — refuse anyone who obtained/forwarded the deep link.
-        sender_id = message.from_user.id if message.from_user else 0
         if payload.get("user_id") and int(payload["user_id"]) != int(sender_id):
             logger.warning(
                 f"Result token ownership mismatch: issued to {payload.get('user_id')}, "
                 f"opened by {sender_id} — refused."
             )
             await message.reply_text(
-                "این نتایج متعلق به حساب دیگری است و قابل نمایش نیست.",
+                t("result_not_yours", lang=user_lang),
                 protect_content=True,
             )
             return
 
         # Show single record for page 1 from cache
         current_record = [payload["records"][0]] if payload.get("records") else []
-        display_payload = {**payload, "records": current_record, "page": 1}
+        display_payload = {**payload, "records": current_record, "page": 1, "lang": user_lang}
         text = _build_result_message(display_payload)
-        kb = _build_pagination_keyboard(token, 1, payload.get("total_pages", payload.get("total_count", 1)))
+        kb = _build_pagination_keyboard(token, 1, payload.get("total_pages", payload.get("total_count", 1)), lang=user_lang)
         await message.reply_text(text, reply_markup=kb, parse_mode=enums.ParseMode.HTML, protect_content=True)
 
     async def _paginate_result(self, cq: CallbackQuery, token: str, page: int):
         payload = resolve_result_token(token)
+        viewer_id = cq.from_user.id if cq.from_user else 0
+        viewer_lang = BotStateService.get_user_lang(viewer_id) or "en"
+
         if not payload:
-            await cq.answer("این لینک منقضی شده. لطفاً دوباره جستجو کنید.", show_alert=True)
+            await cq.answer(_clean_alert_text(t("result_token_expired", lang=viewer_lang)), show_alert=True)
             return
 
+        user_lang = payload.get("lang") or viewer_lang
+
         # Ownership guard: only the original querier may paginate the payload.
-        viewer_id = cq.from_user.id if cq.from_user else 0
         if payload.get("user_id") and int(payload["user_id"]) != int(viewer_id):
             logger.warning(
                 f"Result pagination ownership mismatch: issued to {payload.get('user_id')}, "
                 f"clicked by {viewer_id} — refused."
             )
-            await cq.answer("این نتایج متعلق به حساب دیگری است.", show_alert=True)
+            await cq.answer(_clean_alert_text(t("result_not_yours", lang=user_lang)), show_alert=True)
             return
 
         user_id = payload.get("user_id")
@@ -315,6 +335,7 @@ class ResultBotManager:
         cached_records = payload.setdefault("records", [])
         total_count = payload.get("total_count", len(cached_records))
         has_more = payload.get("has_more", False)
+        max_batch = payload.get("max_batch") or 15
 
         if page < 1 or (total_count and page > total_count):
             await cq.answer()
@@ -327,11 +348,11 @@ class ResultBotManager:
                 from app.services.bot_user_service import get_user_coins, deduct_search_cost
                 coins = await get_user_coins(user_id)
                 if coins < cost:
-                    await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
+                    await cq.answer(_clean_alert_text(t("insufficient_coins_page", lang=user_lang, cost=cost)), show_alert=True)
                     return
                 ok_deduct, _rem = await deduct_search_cost(user_id, cost)
                 if not ok_deduct:
-                    await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
+                    await cq.answer(_clean_alert_text(t("insufficient_coins_page", lang=user_lang, cost=cost)), show_alert=True)
                     return
                 viewed_pages.append(page)
                 from app.services.redis_service import incr_bot_event
@@ -342,21 +363,21 @@ class ResultBotManager:
         else:
             # End of cache reached! User wants record beyond cached_records
             if not has_more:
-                await cq.answer("رکورد دیگری برای این جستجو وجود ندارد.", show_alert=True)
+                await cq.answer(_clean_alert_text(t("no_more_records", lang=user_lang)), show_alert=True)
                 return
 
             from app.services.bot_user_service import get_user_coins, deduct_search_cost
             coins = await get_user_coins(user_id)
             if coins < cost:
-                await cq.answer(f"موجودی سکه شما کافی نیست! برای دیدن رکوردهای بعدی لطفاً سکه تهیه کنید. (نیاز: {cost} سکه)", show_alert=True)
+                await cq.answer(_clean_alert_text(t("insufficient_coins_page", lang=user_lang, cost=cost)), show_alert=True)
                 return
 
-            more_affordable = min(15, max(1, coins // cost)) if cost > 0 else 15
+            more_affordable = min(max_batch, max(1, coins // cost)) if cost > 0 else max_batch
             new_records = await self._fetch_more_records(payload, offset=len(cached_records), limit=more_affordable)
             if not new_records:
                 payload["has_more"] = False
                 update_result_token_payload(token, payload)
-                await cq.answer("رکورد دیگری یافت نشد.", show_alert=True)
+                await cq.answer(_clean_alert_text(t("no_more_records", lang=user_lang)), show_alert=True)
                 return
 
             cached_records.extend(new_records)
@@ -375,11 +396,12 @@ class ResultBotManager:
             update_result_token_payload(token, payload)
 
         payload["page"] = page
+        payload["lang"] = user_lang
         current_record = [cached_records[target_idx]] if target_idx < len(cached_records) else []
         display_payload = {**payload, "records": current_record}
 
         text = _build_result_message(display_payload)
-        kb = _build_pagination_keyboard(token, page, total_count)
+        kb = _build_pagination_keyboard(token, page, total_count, lang=user_lang)
         try:
             await cq.message.edit_text(text, reply_markup=kb, parse_mode=enums.ParseMode.HTML)
         except Exception as e:

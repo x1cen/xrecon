@@ -114,6 +114,17 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         ),
         "query_too_short": "طول عبارت جستجو باید حداقل 2 کاراکتر باشد.",
         "search_disabled": "این دیتاست در ربات غیرفعال است.",
+        "btn_close": "بستن",
+        "result_token_expired": "این لینک منقضی شده است. لطفاً دوباره جستجو کنید.",
+        "result_not_yours": "این نتایج متعلق به حساب دیگری است و قابل نمایش نیست.",
+        "no_more_records": "رکورد دیگری برای این جستجو وجود ندارد.",
+        "insufficient_coins_page": "موجودی سکه شما کافی نیست! برای دیدن رکوردهای بعدی لطفاً سکه تهیه کنید. (نیاز: {cost} سکه)",
+        "results_header_html": (
+            "<b>نتایج: {dataset}</b> | <code>{query}</code>\n"
+            "یافت شده: <b>{total}</b> رکورد ({took} ms) | رکورد <b>{page}</b> از <b>{total_pages}</b>\n"
+            "هزینه کسر شده: <b>{cost}</b> سکه | موجودی: <b>{coins}</b> سکه\n"
+            "──────────────────"
+        ),
         # ===== Payments / Coin Purchase =====
         "btn_buy_coins": "خرید سکه",
         "btn_payment_history": "تاریخچه پرداخت",
@@ -273,6 +284,17 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "btn_wallet": "Wallet & Referrals",
         "query_too_short": "Query must be at least 2 characters long.",
         "search_disabled": "This dataset is currently disabled.",
+        "btn_close": "Close",
+        "result_token_expired": "This link has expired. Please search again.",
+        "result_not_yours": "These results belong to another account and cannot be displayed.",
+        "no_more_records": "No more records found for this query.",
+        "insufficient_coins_page": "Insufficient coins! Please purchase coins to view more records. (Required: {cost} coins)",
+        "results_header_html": (
+            "<b>Results: {dataset}</b> | <code>{query}</code>\n"
+            "Found: <b>{total}</b> records ({took} ms) | Record <b>{page}</b> of <b>{total_pages}</b>\n"
+            "Cost deducted: <b>{cost}</b> coins | Balance: <b>{coins}</b> coins\n"
+            "──────────────────"
+        ),
         # ===== Payments / Coin Purchase =====
         "btn_buy_coins": "Buy Coins",
         "btn_payment_history": "Payment History",
@@ -327,10 +349,10 @@ MESSAGES: Dict[str, Dict[str, str]] = {
 }
 
 
-def t(key: str, lang: str = "fa", **kwargs) -> str:
-    """Retrieve translated string with optional formatting."""
-    lang_dict = MESSAGES.get(lang) or MESSAGES["fa"]
-    text = lang_dict.get(key) or MESSAGES["fa"].get(key, key)
+def t(key: str, lang: str = "en", **kwargs) -> str:
+    """Retrieve translated string with optional formatting. Fallback is English."""
+    lang_dict = MESSAGES.get(lang) or MESSAGES.get("en") or MESSAGES["fa"]
+    text = lang_dict.get(key) or MESSAGES.get("en", {}).get(key) or MESSAGES["fa"].get(key, key)
     if kwargs:
         try:
             return text.format(**kwargs)

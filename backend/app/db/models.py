@@ -136,6 +136,8 @@ class BotSettings(Base):
     referral_reward_coins = Column(Integer, default=10, nullable=False)
     default_field_cost = Column(Integer, default=5, nullable=False)
     dataset_field_costs = Column(JSON, nullable=True, default=dict)  # {dataset_id: {field_name: cost_int}}
+    search_cache_max_records = Column(Integer, default=15, nullable=False)
+    search_cache_ttl_minutes = Column(Integer, default=10, nullable=False)
 
     # Forced Join via Official Telegram Bot API (HTTP)
     forced_join_enabled = Column(Boolean, default=False, nullable=False)

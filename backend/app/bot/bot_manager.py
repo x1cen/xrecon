@@ -1777,8 +1777,10 @@ class BotManager:
             await message.edit_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost))
             return
 
-        # Calculate how many records (up to 15) the user can afford right now
-        affordable_records = min(15, max(1, user_coins // cost)) if cost > 0 else 15
+        # Calculate how many records (up to configured max) the user can afford right now
+        max_batch = getattr(settings, "search_cache_max_records", 15) or 15
+        cache_ttl = (getattr(settings, "search_cache_ttl_minutes", 10) or 10) * 60
+        affordable_records = min(max_batch, max(1, user_coins // cost)) if cost > 0 else max_batch
 
         try:
             total_count, records, took_ms = await search_clickhouse_async(
@@ -1857,9 +1859,11 @@ class BotManager:
             "aliases": field_aliases,
             "ds_title": ds_info.get("display_name", dataset_id),
             "took_ms": took_ms,
+            "max_batch": max_batch,
+            "cache_ttl": cache_ttl,
         }
         redis_key = f"bot:last_search:{user_id}"
-        _store_set(redis_key, json.dumps(last_search), ex=600)
+        _store_set(redis_key, json.dumps(last_search), ex=cache_ttl)
 
         if total_count == 0 or not records:
             text = t("no_results", lang=lang, query=query)
@@ -1887,6 +1891,8 @@ class BotManager:
                 aliases=field_aliases,
                 has_more=total_count > len(records),
                 viewed_pages=[1],
+                ttl_sec=cache_ttl,
+                max_batch=max_batch,
             )
             bot_username = (settings.result_bot_username or "").strip()
             if not bot_username:
@@ -1941,6 +1947,8 @@ class BotManager:
             return
 
         cost = last.get("cost", 0)
+        max_batch = last.get("max_batch", 15) or 15
+        cache_ttl = last.get("cache_ttl", 600) or 600
         viewed_pages = last.setdefault("viewed_pages", [1])
         cached_records = last.setdefault("records", [])
         total_count = last.get("total_count", len(cached_records))
@@ -1964,7 +1972,7 @@ class BotManager:
                     return
                 viewed_pages.append(page)
                 last["coins"] = remaining_coins
-                _store_set(redis_key, json.dumps(last), ex=600)
+                _store_set(redis_key, json.dumps(last), ex=cache_ttl)
         else:
             # End of cache reached! Check if more data exists in DB
             if not has_more:
@@ -1976,11 +1984,11 @@ class BotManager:
                 await cq.answer(_clean_alert_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost)), show_alert=True)
                 return
 
-            more_affordable = min(15, max(1, user_coins // cost)) if cost > 0 else 15
+            more_affordable = min(max_batch, max(1, user_coins // cost)) if cost > 0 else max_batch
             new_records = await self._fetch_more_search_records(last, offset=len(cached_records), limit=more_affordable)
             if not new_records:
                 last["has_more"] = False
-                _store_set(redis_key, json.dumps(last), ex=600)
+                _store_set(redis_key, json.dumps(last), ex=cache_ttl)
                 await cq.answer("رکورد دیگری یافت نشد.", show_alert=True)
                 return
 
@@ -1993,7 +2001,7 @@ class BotManager:
                 viewed_pages.append(page)
                 last["coins"] = remaining_coins
 
-            _store_set(redis_key, json.dumps(last), ex=600)
+            _store_set(redis_key, json.dumps(last), ex=cache_ttl)
 
         last["page"] = page
         current_record = [cached_records[target_idx]] if target_idx < len(cached_records) else []

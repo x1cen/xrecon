@@ -23,6 +23,8 @@ class BotSettingsResponse(BaseModel):
     referral_reward_coins: int = 10
     default_field_cost: int = 5
     dataset_field_costs: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    search_cache_max_records: int = 15
+    search_cache_ttl_minutes: int = 10
 
     # Forced Join via Official Telegram Bot API (HTTP)
     forced_join_enabled: bool = False
@@ -82,6 +84,8 @@ class UpdateBotSettingsRequest(BaseModel):
     referral_reward_coins: Optional[int] = None
     default_field_cost: Optional[int] = None
     dataset_field_costs: Optional[Dict[str, Dict[str, int]]] = None
+    search_cache_max_records: Optional[int] = None
+    search_cache_ttl_minutes: Optional[int] = None
 
     forced_join_enabled: Optional[bool] = None
     forced_join_bot_token: Optional[str] = None

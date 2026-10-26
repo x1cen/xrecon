@@ -85,6 +85,12 @@ def format_duration(seconds: int, lang: str = "fa") -> str:
         return f"{seconds} sec"
 
 
+def _clean_alert_text(text: str) -> str:
+    """Strip markdown markers and truncate text so it is safe for Telegram answerCallbackQuery alerts."""
+    cleaned = text.replace("**", "").replace("`", "").replace("__", "")
+    return cleaned[:190]
+
+
 class BotStateService:
     @staticmethod
     def get_user_lang(user_id: int) -> str:

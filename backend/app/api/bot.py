@@ -101,6 +101,8 @@ def _build_settings_response(settings: BotSettings, status_info: Dict[str, Any])
         referral_reward_coins=settings.referral_reward_coins if settings.referral_reward_coins is not None else 10,
         default_field_cost=settings.default_field_cost if settings.default_field_cost is not None else 5,
         dataset_field_costs=settings.dataset_field_costs or {},
+        search_cache_max_records=getattr(settings, "search_cache_max_records", 15) or 15,
+        search_cache_ttl_minutes=getattr(settings, "search_cache_ttl_minutes", 10) or 10,
         forced_join_enabled=bool(settings.forced_join_enabled),
         forced_join_bot_token="",
         forced_join_bot_token_masked=_mask_secret(settings.forced_join_bot_token),
@@ -208,6 +210,10 @@ async def update_bot_settings(
         settings.default_field_cost = max(0, req.default_field_cost)
     if req.dataset_field_costs is not None:
         settings.dataset_field_costs = req.dataset_field_costs
+    if req.search_cache_max_records is not None:
+        settings.search_cache_max_records = max(1, min(200, req.search_cache_max_records))
+    if req.search_cache_ttl_minutes is not None:
+        settings.search_cache_ttl_minutes = max(1, min(1440, req.search_cache_ttl_minutes))
 
     # Forced join settings
     if req.forced_join_enabled is not None:

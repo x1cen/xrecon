@@ -322,6 +322,41 @@
               </div>
             </div>
 
+            <!-- Search Cache & Batch Limits -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-800/60">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                  <span>Search Cache Batch Limit</span>
+                  <span class="text-[10px] text-amber-400 font-mono">Max Records</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  v-model.number="form.search_cache_max_records"
+                  placeholder="15"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <p class="text-[10px] text-slate-500 mt-1">Max records pre-fetched into 10-minute cache per search query (based on user balance, default: 15)</p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                  <span>Cache Retention</span>
+                  <span class="text-[10px] text-amber-400 font-mono">Minutes</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1440"
+                  v-model.number="form.search_cache_ttl_minutes"
+                  placeholder="10"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <p class="text-[10px] text-slate-500 mt-1">Duration temporary search result records stay valid in Redis cache (default: 10 minutes)</p>
+              </div>
+            </div>
+
             <!-- Economy explanation note -->
             <div class="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2.5 text-xs text-amber-300/90">
               <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2776,6 +2811,8 @@ const form = ref({
   result_bot_enabled: false,
   result_bot_token: '',
   result_bot_api_endpoint: 'https://api.telegram.org',
+  search_cache_max_records: 15,
+  search_cache_ttl_minutes: 10,
 })
 
 const initialFormSnapshot = ref('')
@@ -3102,6 +3139,8 @@ const loadData = async () => {
       result_bot_enabled: Boolean(res.data.result_bot_enabled),
       result_bot_token: '',
       result_bot_api_endpoint: res.data.result_bot_api_endpoint || 'https://api.telegram.org',
+      search_cache_max_records: res.data.search_cache_max_records ?? 15,
+      search_cache_ttl_minutes: res.data.search_cache_ttl_minutes ?? 10,
     }
 
     initialFormSnapshot.value = JSON.stringify(form.value)
@@ -3909,6 +3948,8 @@ const saveSettings = async () => {
     result_bot_enabled: Boolean(form.value.result_bot_enabled),
     result_bot_token: String(form.value.result_bot_token || '').trim(),
     result_bot_api_endpoint: String(form.value.result_bot_api_endpoint || '').trim() || 'https://api.telegram.org',
+    search_cache_max_records: Math.max(1, clampNonNegative(form.value.search_cache_max_records, 15)),
+    search_cache_ttl_minutes: Math.max(1, clampNonNegative(form.value.search_cache_ttl_minutes, 10)),
   })
   if (res.success) {
     initialFormSnapshot.value = JSON.stringify(form.value)
