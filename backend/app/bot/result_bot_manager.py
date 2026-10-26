@@ -315,7 +315,22 @@ class ResultBotManager:
         viewer_lang = BotStateService.get_user_lang(viewer_id) or "en"
 
         if not payload:
-            await cq.answer(_clean_alert_text(t("result_token_expired", lang=viewer_lang)), show_alert=True)
+            alert_text = t("result_token_expired", lang=viewer_lang)
+            await cq.answer(_clean_alert_text(alert_text), show_alert=True)
+            try:
+                expired_text = (
+                    "⌛ <b>این نتایج منقضی شده است.</b>\n\n"
+                    "مهلت این نشست به پایان رسیده است. لطفاً در ربات اصلی مجدداً جستجو کنید."
+                    if viewer_lang == "fa"
+                    else "⌛ <b>This search session has expired.</b>\n\n"
+                    "The cache window has ended. Please perform a new search in the main bot."
+                )
+                kb = InlineKeyboardMarkup([[
+                    _styled_btn(t("btn_close", lang=viewer_lang), f"result_close:{token}", BTN_DANGER)
+                ]])
+                await cq.message.edit_text(expired_text, reply_markup=kb, parse_mode=enums.ParseMode.HTML)
+            except Exception as e:
+                logger.warning(f"Failed to edit expired result message in ResultBot: {e}")
             return
 
         user_lang = payload.get("lang") or viewer_lang
@@ -406,6 +421,13 @@ class ResultBotManager:
             await cq.message.edit_text(text, reply_markup=kb, parse_mode=enums.ParseMode.HTML)
         except Exception as e:
             logger.warning(f"edit_text failed in result bot: {e}")
+            try:
+                await cq.answer(
+                    "خطا در به‌روزرسانی پیام." if user_lang == "fa" else "Error updating message.",
+                    show_alert=True
+                )
+            except Exception:
+                pass
 
     async def _fetch_more_records(self, payload: Dict[str, Any], offset: int, limit: int) -> List[Dict[str, Any]]:
         """Fetch next batch of records from ClickHouse when user reaches the end of the cache."""

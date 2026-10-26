@@ -1938,7 +1938,27 @@ class BotManager:
         redis_key = f"bot:last_search:{user_id}"
         raw = _store_get(redis_key)
         if not raw:
-            await cq.answer("نشست جستجو منقضی شده است. لطفاً دوباره جستجو کنید.", show_alert=True)
+            alert_text = (
+                "نشست جستجو منقضی شده است. لطفاً دوباره جستجو کنید."
+                if lang == "fa"
+                else "Search session expired. Please search again."
+            )
+            await cq.answer(_clean_alert_text(alert_text), show_alert=True)
+            try:
+                expired_text = (
+                    "⌛ **نشست جستجو منقضی شده است.**\n\n"
+                    "مهلت نگهداری نتایج در کش به پایان رسیده است. لطفاً جستجوی جدیدی ثبت کنید."
+                    if lang == "fa"
+                    else "⌛ **Search session expired.**\n\n"
+                    "The cache window has ended. Please submit a new search query."
+                )
+                kb = InlineKeyboardMarkup([
+                    [InlineKeyboardButton(text=t("btn_search_datasets", lang), callback_data="nav:datasets", style=BTN_PRIMARY)],
+                    [InlineKeyboardButton(text=t("btn_main_menu", lang), callback_data="nav:main_menu", style=BTN_DANGER)],
+                ])
+                await cq.message.edit_text(expired_text, reply_markup=kb)
+            except Exception as e:
+                logger.warning(f"Failed to edit expired search message: {e}")
             return
 
         try:
@@ -2023,8 +2043,15 @@ class BotManager:
         await cq.answer()
         try:
             await cq.message.edit_text(text, reply_markup=kb)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to edit results page in bot: {e}")
+            try:
+                await cq.answer(
+                    "خطا در به‌روزرسانی پیام." if lang == "fa" else "Error updating message.",
+                    show_alert=True
+                )
+            except Exception:
+                pass
 
     async def _fetch_more_search_records(self, search_data: Dict[str, Any], offset: int, limit: int) -> List[Dict[str, Any]]:
         """Fetch next batch of records from ClickHouse when user reaches the end of the cache."""
