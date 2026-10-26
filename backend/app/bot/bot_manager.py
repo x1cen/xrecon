@@ -1767,16 +1767,18 @@ class BotManager:
         # Visible fields: admin-configured display fields (cost is based on THESE)
         display_cols = await self._get_display_cols(dataset_id, ds_info, settings)
         field_aliases = self._get_field_aliases(dataset_id, display_cols, settings)
-        page_size = 1
         search_field = None if not field or field == "__all__" else field
 
         cost = await self._dataset_search_cost(dataset_id, ds_info, settings)
         user_coins = await get_user_coins(user_id)
 
-        # Check balance
+        # Check balance for at least 1 record
         if user_coins < cost:
             await message.edit_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost))
             return
+
+        # Calculate how many records (up to 15) the user can afford right now
+        affordable_records = min(15, max(1, user_coins // cost)) if cost > 0 else 15
 
         try:
             total_count, records, took_ms = await search_clickhouse_async(
@@ -1785,11 +1787,9 @@ class BotManager:
                 query=query,
                 field=search_field,
                 match_type="contains",
-                page=page,
-                page_size=page_size,
-                sort_by=None,
-                sort_order="asc",
                 projected_columns=display_cols if display_cols else None,
+                custom_offset=0,
+                custom_limit=affordable_records,
             )
         except Exception as e:
             logger.exception(f"ClickHouse search error: {e}")
@@ -1839,9 +1839,9 @@ class BotManager:
             },
         )
 
-        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        total_pages = total_count
 
-        # Save last search query in user state for pagination
+        # Save search query in user state for pagination (with 10-minute TTL = 600s)
         last_search = {
             "dataset_id": dataset_id,
             "field": field,
@@ -1849,9 +1849,17 @@ class BotManager:
             "total_count": total_count,
             "total_pages": total_pages,
             "cost": cost,
+            "records": records,
+            "cached_count": len(records),
+            "has_more": total_count > len(records),
+            "viewed_pages": [1],
+            "display_cols": display_cols,
+            "aliases": field_aliases,
+            "ds_title": ds_info.get("display_name", dataset_id),
+            "took_ms": took_ms,
         }
         redis_key = f"bot:last_search:{user_id}"
-        _store_set(redis_key, json.dumps(last_search), ex=1800)
+        _store_set(redis_key, json.dumps(last_search), ex=600)
 
         if total_count == 0 or not records:
             text = t("no_results", lang=lang, query=query)
@@ -1866,7 +1874,7 @@ class BotManager:
                 dataset_id=dataset_id,
                 field=field,
                 query=query,
-                page=page,
+                page=1,
                 total_pages=total_pages,
                 total_count=total_count,
                 records=records,
@@ -1877,6 +1885,8 @@ class BotManager:
                 lang=lang,
                 display_cols=display_cols,
                 aliases=field_aliases,
+                has_more=total_count > len(records),
+                viewed_pages=[1],
             )
             bot_username = (settings.result_bot_username or "").strip()
             if not bot_username:
@@ -1904,15 +1914,15 @@ class BotManager:
             query=query,
             total_count=total_count,
             took_ms=took_ms,
-            page=page,
+            page=1,
             total_pages=total_pages,
-            records=records,
+            records=[records[0]],
             cost=deducted_cost,
             coins=remaining_coins,
             lang=lang,
             aliases=field_aliases,
         )
-        kb = build_results_keyboard(dataset_id, field, page, total_pages, lang=lang)
+        kb = build_results_keyboard(dataset_id, field, 1, total_pages, lang=lang)
         await message.edit_text(text, reply_markup=kb)
 
     async def _handle_results_page(
@@ -1922,7 +1932,7 @@ class BotManager:
         redis_key = f"bot:last_search:{user_id}"
         raw = _store_get(redis_key)
         if not raw:
-            await cq.answer("Session expired. Please search again.", show_alert=True)
+            await cq.answer("نشست جستجو منقضی شده است. لطفاً دوباره جستجو کنید.", show_alert=True)
             return
 
         try:
@@ -1930,23 +1940,111 @@ class BotManager:
         except Exception:
             return
 
-        # Check coins for page view
         cost = last.get("cost", 0)
-        user_coins = await get_user_coins(user_id)
-        if user_coins < cost:
-            await cq.answer(_clean_alert_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost)), show_alert=True)
+        viewed_pages = last.setdefault("viewed_pages", [1])
+        cached_records = last.setdefault("records", [])
+        total_count = last.get("total_count", len(cached_records))
+        has_more = last.get("has_more", False)
+
+        if page < 1 or (total_count and page > total_count):
+            await cq.answer()
             return
 
-        await cq.answer()
-        await self._execute_search_and_reply(
-            message=cq.message,
-            user_id=user_id,
-            dataset_id=last["dataset_id"],
-            field=last["field"],
+        target_idx = page - 1
+        if target_idx < len(cached_records):
+            # Record is ALREADY in the local cache!
+            if cost > 0 and page not in viewed_pages:
+                user_coins = await get_user_coins(user_id)
+                if user_coins < cost:
+                    await cq.answer(_clean_alert_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost)), show_alert=True)
+                    return
+                ok_deduct, remaining_coins = await deduct_search_cost(user_id, cost)
+                if not ok_deduct:
+                    await cq.answer(_clean_alert_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost)), show_alert=True)
+                    return
+                viewed_pages.append(page)
+                last["coins"] = remaining_coins
+                _store_set(redis_key, json.dumps(last), ex=600)
+        else:
+            # End of cache reached! Check if more data exists in DB
+            if not has_more:
+                await cq.answer("رکورد دیگری برای این جستجو وجود ندارد.", show_alert=True)
+                return
+
+            user_coins = await get_user_coins(user_id)
+            if user_coins < cost:
+                await cq.answer(_clean_alert_text(t("insufficient_coins", lang=lang, coins=user_coins, cost=cost)), show_alert=True)
+                return
+
+            more_affordable = min(15, max(1, user_coins // cost)) if cost > 0 else 15
+            new_records = await self._fetch_more_search_records(last, offset=len(cached_records), limit=more_affordable)
+            if not new_records:
+                last["has_more"] = False
+                _store_set(redis_key, json.dumps(last), ex=600)
+                await cq.answer("رکورد دیگری یافت نشد.", show_alert=True)
+                return
+
+            cached_records.extend(new_records)
+            last["records"] = cached_records
+            last["has_more"] = total_count > len(cached_records)
+
+            ok_deduct, remaining_coins = await deduct_search_cost(user_id, cost)
+            if ok_deduct:
+                viewed_pages.append(page)
+                last["coins"] = remaining_coins
+
+            _store_set(redis_key, json.dumps(last), ex=600)
+
+        last["page"] = page
+        current_record = [cached_records[target_idx]] if target_idx < len(cached_records) else []
+
+        text = self._format_results_text(
+            ds_title=last.get("ds_title", last["dataset_id"]),
             query=last["query"],
+            total_count=total_count,
+            took_ms=last.get("took_ms", 0),
             page=page,
+            total_pages=total_count,
+            records=current_record,
+            cost=cost,
+            coins=await get_user_coins(user_id),
             lang=lang,
+            aliases=last.get("aliases"),
         )
+        kb = build_results_keyboard(last["dataset_id"], last["field"], page, total_count, lang=lang)
+        await cq.answer()
+        try:
+            await cq.message.edit_text(text, reply_markup=kb)
+        except Exception:
+            pass
+
+    async def _fetch_more_search_records(self, search_data: Dict[str, Any], offset: int, limit: int) -> List[Dict[str, Any]]:
+        """Fetch next batch of records from ClickHouse when user reaches the end of the cache."""
+        dataset_id = search_data["dataset_id"]
+        field = search_data["field"]
+        query = search_data["query"]
+        display_cols = search_data.get("display_cols")
+
+        try:
+            datasets = await self.get_allowed_datasets()
+            ds_info = next((d for d in datasets if d["dataset_id"] == dataset_id), None)
+            if not ds_info:
+                return []
+
+            _total, records, _took = await search_clickhouse_async(
+                table_name=ds_info["clickhouse_table"],
+                indexed_columns=ds_info.get("indexed_columns") or [],
+                query=query,
+                field=None if not field or field == "__all__" else field,
+                match_type="contains",
+                projected_columns=display_cols,
+                custom_offset=offset,
+                custom_limit=limit,
+            )
+            return records
+        except Exception as e:
+            logger.error(f"Error fetching more search records: {e}")
+            return []
 
     def _format_results_text(
         self,

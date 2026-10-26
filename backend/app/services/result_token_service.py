@@ -16,7 +16,7 @@ from app.bot.service import _store_get, _store_set, _store_del
 
 logger = logging.getLogger("xrecon.result_token")
 
-_TOKEN_TTL = 1800  # 30 minutes
+_TOKEN_TTL = 600  # 10 minutes cache TTL
 
 
 def generate_result_token(
@@ -35,6 +35,8 @@ def generate_result_token(
     lang: str,
     display_cols: Optional[list] = None,
     aliases: Optional[dict] = None,
+    has_more: bool = False,
+    viewed_pages: Optional[list] = None,
 ) -> str:
     """
     Encode all result data into a Redis-backed token.
@@ -52,6 +54,8 @@ def generate_result_token(
         "total_pages": total_pages,
         "total_count": total_count,
         "records": records,
+        "has_more": bool(has_more),
+        "viewed_pages": viewed_pages or [page],
         "ds_title": ds_title,
         "took_ms": took_ms,
         "cost": cost,
@@ -62,6 +66,16 @@ def generate_result_token(
     }
     _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=_TOKEN_TTL)
     return token
+
+
+def update_result_token_payload(token: str, payload: Dict[str, Any]) -> bool:
+    """Save updated payload (e.g. appended cached records) in Redis and refresh 10m TTL."""
+    try:
+        _store_set(f"bot:result_token:{token}", json.dumps(payload), ex=_TOKEN_TTL)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to update result token {token}: {e}")
+        return False
 
 
 def resolve_result_token(token: str) -> Optional[Dict[str, Any]]:

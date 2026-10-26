@@ -289,6 +289,8 @@ def search_clickhouse(
     sort_by: Optional[str] = None,
     sort_order: str = "asc",
     projected_columns: Optional[List[str]] = None,
+    custom_offset: Optional[int] = None,
+    custom_limit: Optional[int] = None,
 ) -> Tuple[int, List[Dict[str, Any]], float]:
     """
     Execute high-speed search in ClickHouse.
@@ -341,8 +343,14 @@ def search_clickhouse(
         direction = "DESC" if sort_order.lower() == "desc" else "ASC"
         order_clause = f"ORDER BY `{s_sort}` {direction}"
 
-    offset = (page - 1) * page_size
-    parameters["limit"] = page_size
+    if custom_offset is not None and custom_limit is not None:
+        offset = max(0, int(custom_offset))
+        limit = max(1, int(custom_limit))
+    else:
+        offset = max(0, (page - 1) * page_size)
+        limit = max(1, page_size)
+
+    parameters["limit"] = limit
     parameters["offset"] = offset
 
     # Count query
@@ -385,6 +393,8 @@ async def search_clickhouse_async(
     sort_by: Optional[str] = None,
     sort_order: str = "asc",
     projected_columns: Optional[List[str]] = None,
+    custom_offset: Optional[int] = None,
+    custom_limit: Optional[int] = None,
 ) -> Tuple[int, List[Dict[str, Any]], float]:
     """
     Non-blocking wrapper around `search_clickhouse`. Runs the blocking
@@ -404,4 +414,6 @@ async def search_clickhouse_async(
         sort_by=sort_by,
         sort_order=sort_order,
         projected_columns=projected_columns,
+        custom_offset=custom_offset,
+        custom_limit=custom_limit,
     )

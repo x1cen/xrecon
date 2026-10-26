@@ -32,7 +32,7 @@ from sqlalchemy import select
 
 from app.db.session import AsyncSessionLocal
 from app.db.models import BotSettings
-from app.services.result_token_service import resolve_result_token, generate_result_token
+from app.services.result_token_service import resolve_result_token, generate_result_token, update_result_token_payload
 from app.services.clickhouse_service import search_clickhouse_async
 from app.bot.service import BotStateService, _store_get, _store_set
 
@@ -286,15 +286,11 @@ class ResultBotManager:
             )
             return
 
-        # If caller wants a specific page, fetch fresh from ClickHouse
-        if page is not None and page != payload.get("page", 1):
-            payload = await self._fetch_page(payload, page, token)
-            if payload is None:
-                await message.reply_text("خطا در بارگذاری صفحه.", protect_content=True)
-                return
-
-        text = _build_result_message(payload)
-        kb = _build_pagination_keyboard(token, payload["page"], payload["total_pages"])
+        # Show single record for page 1 from cache
+        current_record = [payload["records"][0]] if payload.get("records") else []
+        display_payload = {**payload, "records": current_record, "page": 1}
+        text = _build_result_message(display_payload)
+        kb = _build_pagination_keyboard(token, 1, payload.get("total_pages", payload.get("total_count", 1)))
         await message.reply_text(text, reply_markup=kb, parse_mode=enums.ParseMode.HTML, protect_content=True)
 
     async def _paginate_result(self, cq: CallbackQuery, token: str, page: int):
@@ -313,50 +309,92 @@ class ResultBotManager:
             await cq.answer("این نتایج متعلق به حساب دیگری است.", show_alert=True)
             return
 
-        # Deduct cost for page view if cost > 0
         user_id = payload.get("user_id")
         cost = payload.get("cost", 0)
-        viewed_pages = payload.setdefault("viewed_pages", [payload.get("page", 1)])
-        if user_id and cost > 0 and page not in viewed_pages:
+        viewed_pages = payload.setdefault("viewed_pages", [1])
+        cached_records = payload.setdefault("records", [])
+        total_count = payload.get("total_count", len(cached_records))
+        has_more = payload.get("has_more", False)
+
+        if page < 1 or (total_count and page > total_count):
+            await cq.answer()
+            return
+
+        target_idx = page - 1
+        if target_idx < len(cached_records):
+            # Record is ALREADY in the local cache! Fast response with no ClickHouse query
+            if user_id and cost > 0 and page not in viewed_pages:
+                from app.services.bot_user_service import get_user_coins, deduct_search_cost
+                coins = await get_user_coins(user_id)
+                if coins < cost:
+                    await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
+                    return
+                ok_deduct, _rem = await deduct_search_cost(user_id, cost)
+                if not ok_deduct:
+                    await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
+                    return
+                viewed_pages.append(page)
+                from app.services.redis_service import incr_bot_event
+                incr_bot_event("searches_served")
+                incr_bot_event("coins_spent", amount=cost)
+                payload["coins"] = await get_user_coins(user_id)
+                update_result_token_payload(token, payload)
+        else:
+            # End of cache reached! User wants record beyond cached_records
+            if not has_more:
+                await cq.answer("رکورد دیگری برای این جستجو وجود ندارد.", show_alert=True)
+                return
+
             from app.services.bot_user_service import get_user_coins, deduct_search_cost
             coins = await get_user_coins(user_id)
             if coins < cost:
-                await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
+                await cq.answer(f"موجودی سکه شما کافی نیست! برای دیدن رکوردهای بعدی لطفاً سکه تهیه کنید. (نیاز: {cost} سکه)", show_alert=True)
                 return
+
+            more_affordable = min(15, max(1, coins // cost)) if cost > 0 else 15
+            new_records = await self._fetch_more_records(payload, offset=len(cached_records), limit=more_affordable)
+            if not new_records:
+                payload["has_more"] = False
+                update_result_token_payload(token, payload)
+                await cq.answer("رکورد دیگری یافت نشد.", show_alert=True)
+                return
+
+            cached_records.extend(new_records)
+            payload["records"] = cached_records
+            payload["has_more"] = total_count > len(cached_records)
+
+            # Deduct cost for this newly accessed page
             ok_deduct, _rem = await deduct_search_cost(user_id, cost)
-            if not ok_deduct:
-                await cq.answer(f"موجودی سکه شما کافی نیست! (نیاز: {cost} سکه)", show_alert=True)
-                return
-            viewed_pages.append(page)
-            from app.services.redis_service import incr_bot_event
-            incr_bot_event("searches_served")
-            incr_bot_event("coins_spent", amount=cost)
-            rem_coins = await get_user_coins(user_id)
-            payload["coins"] = rem_coins
+            if ok_deduct:
+                viewed_pages.append(page)
+                from app.services.redis_service import incr_bot_event
+                incr_bot_event("searches_served")
+                incr_bot_event("coins_spent", amount=cost)
+                payload["coins"] = await get_user_coins(user_id)
 
-        payload = await self._fetch_page(payload, page, token)
-        if payload is None:
-            await cq.answer("خطا در بارگذاری صفحه.", show_alert=True)
-            return
+            update_result_token_payload(token, payload)
 
-        text = _build_result_message(payload)
-        kb = _build_pagination_keyboard(token, payload["page"], payload["total_pages"])
+        payload["page"] = page
+        current_record = [cached_records[target_idx]] if target_idx < len(cached_records) else []
+        display_payload = {**payload, "records": current_record}
+
+        text = _build_result_message(display_payload)
+        kb = _build_pagination_keyboard(token, page, total_count)
         try:
             await cq.message.edit_text(text, reply_markup=kb, parse_mode=enums.ParseMode.HTML)
         except Exception as e:
             logger.warning(f"edit_text failed in result bot: {e}")
 
-    async def _fetch_page(self, base_payload: Dict[str, Any], page: int, token: str) -> Optional[Dict[str, Any]]:
-        """Re-query ClickHouse for the requested page and update the cached token."""
-        import asyncio
+    async def _fetch_more_records(self, payload: Dict[str, Any], offset: int, limit: int) -> List[Dict[str, Any]]:
+        """Fetch next batch of records from ClickHouse when user reaches the end of the cache."""
         from app.db.session import AsyncSessionLocal
         from app.db.models import Dataset
+        from app.services.clickhouse_service import search_clickhouse_async
 
-        dataset_id = base_payload["dataset_id"]
-        field = base_payload["field"]
-        query = base_payload["query"]
-        lang = base_payload.get("lang", "fa")
-        display_cols = base_payload.get("display_cols") or None
+        dataset_id = payload["dataset_id"]
+        field = payload["field"]
+        query = payload["query"]
+        display_cols = payload.get("display_cols") or None
 
         try:
             async with AsyncSessionLocal() as db:
@@ -365,35 +403,19 @@ class ResultBotManager:
                 )
                 ds = res.scalar_one_or_none()
             if not ds:
-                return None
+                return []
 
-            total_count, records, took_ms = await search_clickhouse_async(
+            _total, records, _took = await search_clickhouse_async(
                 table_name=ds.clickhouse_table,
                 indexed_columns=ds.indexed_columns or [],
                 query=query,
                 field=None if not field or field == "__all__" else field,
                 match_type="contains",
-                page=page,
-                page_size=PAGE_SIZE,
-                sort_by=None,
-                sort_order="asc",
                 projected_columns=display_cols,
+                custom_offset=offset,
+                custom_limit=limit,
             )
-
-            # Build updated payload and store back
-            from app.services.result_token_service import _store_set
-            import json, time
-            new_payload = dict(base_payload)
-            new_payload.update({
-                "page": page,
-                "total_count": total_count,
-                "total_pages": max(1, (total_count + PAGE_SIZE - 1) // PAGE_SIZE),
-                "records": records,
-                "took_ms": took_ms,
-                "created_at": int(time.time()),
-            })
-            _store_set(f"bot:result_token:{token}", json.dumps(new_payload), ex=1800)
-            return new_payload
+            return records
         except Exception as e:
-            logger.exception(f"ResultBot _fetch_page error: {e}")
-            return None
+            logger.error(f"Error fetching more records from ClickHouse: {e}")
+            return []
