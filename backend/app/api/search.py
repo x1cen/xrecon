@@ -15,6 +15,7 @@ from app.services.rate_limiter import (
 from app.services.redis_service import check_rate_limit_atomic
 from app.services.dataset_cache import get_dataset_cached
 from app.api.deps import get_search_api_token, get_current_active_user
+from app.input_utils import validate_search_query
 
 logger = logging.getLogger("xrecon.api.search")
 router = APIRouter(tags=["Search Engine"])
@@ -108,6 +109,15 @@ async def execute_search_flow(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Field '{field}' is not indexed for search. Available indexed fields: {indexed_cols}",
         )
+
+    # Validate search query according to field rules (e.g. usernames, phone numbers, min length)
+    is_valid, clean_query, err_key = validate_search_query(query, field)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid search query for field '{field or 'all'}': {err_key}",
+        )
+    query = clean_query
 
     # 1. Effective Sort By & Sort Order (defaulting to dataset's configured order_by)
     effective_sort_by = sort_by

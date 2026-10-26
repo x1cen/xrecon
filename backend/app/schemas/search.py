@@ -8,7 +8,7 @@ class SearchRequest(BaseModel):
         None,
         description="Specific indexed column to search. If omitted, searches across all indexed columns.",
     )
-    query: str = Field(..., min_length=1, description="Search term or value")
+    query: str = Field(..., min_length=1, max_length=150, description="Search term or value")
     match_type: str = Field(
         "contains",
         description="Search mode: 'contains' (substring/ILIKE), 'exact' (=), or 'prefix' (LIKE 'val%')",

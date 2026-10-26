@@ -50,6 +50,7 @@ from app.services.forced_join_service import (
 from app.services.result_token_service import generate_result_token
 from app.services.gift_code_service import redeem_gift_code
 from app.services.bot_log_service import log_bot_activity
+from app.input_utils import validate_search_query
 from app.bot.i18n import t
 from app.bot.captcha import generate_captcha_data, render_captcha_image
 from app.bot.service import BotStateService, format_duration, _store_set, _store_get, _store_del
@@ -840,10 +841,11 @@ class BotManager:
                 await message.reply_text(t("dataset_info", lang=lang, name=selected_ds.get("display_name", dataset_id) if selected_ds else dataset_id, rows=f"{(selected_ds or {}).get('total_rows', 0):,}", coins=await get_user_coins(user_id), cost=0), reply_markup=kb)
                 return
 
-            query = (message.text or "").strip()
-            if len(query) < 2:
-                await message.reply_text(t("query_too_short", lang=lang))
+            is_valid, clean_query, err_key = validate_search_query(message.text or "", field=field)
+            if not is_valid:
+                await message.reply_text(t(err_key or "query_too_short", lang=lang))
                 return
+            query = clean_query
 
             # 4. Check user coin balance before captcha (cost = sum of display field costs)
             user_coins = await get_user_coins(user_id)
